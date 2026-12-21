@@ -30,11 +30,18 @@ load_dotenv()
 def create_analysts(state: GenerateAnalystsState):
     """Create analysts"""
 
-    topic = state["topic"]
-    if isinstance(topic, str) and not topic.strip():
+    topic = state.get("topic")
+    if not isinstance(topic, str):
+        raise ValueError("topic must be text")
+    topic = topic.strip()
+    if not topic:
         raise ValueError("topic must not be blank")
+    if len(topic) > 500:
+        raise ValueError("topic must be at most 500 characters")
 
-    max_analysts = state["max_analysts"]
+    max_analysts = state.get("max_analysts")
+    if type(max_analysts) is not int or not 1 <= max_analysts <= 5:
+        raise ValueError("max_analysts must be a whole number from 1 through 5")
     human_analyst_feedback = state.get("human_analyst_feedback", "")
 
     # Enforce structured output
@@ -57,7 +64,7 @@ def create_analysts(state: GenerateAnalystsState):
     )
 
     # Write the list of analysis to state
-    return {"analysts": analysts.analysts}
+    return {"topic": topic, "analysts": analysts.analysts}
 
 
 def human_feedback(state: GenerateAnalystsState):
