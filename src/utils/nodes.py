@@ -243,13 +243,17 @@ def search_web(state: InterviewState, *, model=None, search=None, budget=None):
     if not isinstance(search_docs, list):
         return {"stop_reason": "search_failed", "search_history": search_history}
 
-    # Format
-    formatted_search_docs = "\n\n---\n\n".join(
-        [
-            f'<Document href="{doc["url"]}"/>\n{doc["content"]}\n</Document>'
-            for doc in search_docs
-        ]
-    )
+    documents = []
+    for row in search_docs:
+        if not isinstance(row, dict):
+            continue
+        url, content = row.get("url"), row.get("content")
+        if not isinstance(url, str) or not url.strip():
+            continue
+        if not isinstance(content, str) or not content.strip():
+            continue
+        documents.append(f'<Document href="{url}"/>\n{content}\n</Document>')
+    formatted_search_docs = "\n\n---\n\n".join(documents)
 
     return {"context": [formatted_search_docs], "search_history": search_history}
 
