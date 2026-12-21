@@ -1,10 +1,11 @@
 [project]
 name = "agent-research"
 version = "0.1.0"
-description = "Add your description here"
+description = "Evidence-backed research jobs and reports"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
+    "alembic>=1.15",
     "colorama>=0.4.6",
     "fastapi>=0.115",
     "python-dotenv>=1.2.1",
@@ -16,7 +17,14 @@ dependencies = [
     "langgraph-cli[inmem]>=0.4.40",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2.0,<2.1",
+    "uvicorn>=0.34",
 ]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
@@ -30,19 +38,19 @@ pythonpath = [".", "src"]
 
 
 [tool.pyrefly]
-python-version = "3.13"
+python-version = "3.12"
 python-interpreter-path = ".venv/Scripts/python.exe"
-search-path = ["."]
+search-path = [".", "src"]
 
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-extraPaths = ["."]
-pythonVersion = "3.13"
+extraPaths = [".", "src"]
+pythonVersion = "3.12"
 
 [tool.basedpyright]
 venvPath = "."
 venv = ".venv"
-extraPaths = ["."]
-pythonVersion = "3.13"
+extraPaths = [".", "src"]
+pythonVersion = "3.12"
 

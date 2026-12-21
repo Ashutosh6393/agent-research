@@ -1,22 +1,33 @@
-# DeepResearch AI
+# agent-research
 
-DeepResearch AI is a research agent for complex questions. It is designed to break a question into smaller parts, gather evidence, and return a cited report that shows disagreements and gaps.
+agent-research is a research agent for complex questions. It is designed to break a question into smaller parts, gather evidence, and return a cited report that shows disagreements and gaps.
 
 ## What runs today
 
-The repo contains an earlier LangGraph prototype. It can run a fictional research case offline with fixed model and search replies. Use it to check behavior while the replacement is built.
+The new `agent_research` package has a FastAPI foundation. It validates settings, records safe request logs, and checks whether PostgreSQL is ready. Health checks need no model keys.
 
 ```powershell
 uv sync --locked
-uv run --locked python main.py --offline --case evidence-checks
-uv run --locked python -m unittest discover -s tests
+docker compose --env-file .env.example up -d --wait postgres
+$env:AGENT_RESEARCH_DATABASE_URL = 'postgresql+psycopg://agent_research:local_dev_only@127.0.0.1:55432/agent_research'
+uv run --locked alembic upgrade head
+uv run --locked uvicorn agent_research.main:create_app --factory --no-access-log
 ```
 
-The offline case needs no provider key. The current lock uses Python 3.13. The new package will verify the blueprint's Python 3.12+ target in Phase 1.
+On localhost port `8000`, `/health/live` checks whether the app can respond. `/health/ready` checks PostgreSQL and the migration version. It returns `503` when the database is unavailable or behind. The sample credentials above are for local development.
+
+Run the unit tests and the earlier offline prototype like this.
+
+```powershell
+uv run --locked pytest -q
+uv run --locked python main.py --offline --case evidence-checks
+```
+
+The PostgreSQL test runs when `AGENT_RESEARCH_TEST_DATABASE_URL` points at a dedicated local database named `agent_research_test`. See `implementations/01-foundation/DESIGN.md` for the setup and test commands.
 
 ## Target architecture
 
-DeepResearch is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).
+agent-research is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).
 
 | Area | Blueprint choice |
 |---|---|
@@ -46,4 +57,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-Start with Phase 1. Add the `src/deepresearch/` package, settings, logs, API health endpoints, and local database setup. Write and run the first failing test before changing application code. Put the phase design and test results in `implementations/01-foundation/`.
+Phase 2 adds the request, plan, source, and report formats and the code that saves and reads them. Write its detailed design and run the first failing test before changing application code. Record the work in `implementations/02-domain/`.

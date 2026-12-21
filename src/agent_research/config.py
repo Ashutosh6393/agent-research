@@ -1,0 +1,38 @@
+"""Settings for the API and database migrations."""
+
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="AGENT_RESEARCH_", env_file=".env", env_file_encoding="utf-8",
+        env_ignore_empty=True, extra="ignore", hide_input_in_errors=True,
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
+    database_url: SecretStr | None = None
+    database_timeout_seconds: int = Field(default=3, ge=2, le=10)
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_postgres(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        try:
+            url = make_url(value.get_secret_value())
+        except (ArgumentError, ValueError):
+            raise ValueError("Use a valid PostgreSQL URL") from None
+        if url.drivername not in {"postgresql", "postgresql+psycopg"} or not url.database:
+            raise ValueError("Use a valid PostgreSQL URL with a database name")
+        return value
+
+    @model_validator(mode="after")
+    def require_production_database(self):
+        if self.environment == "production" and self.database_url is None:
+            raise ValueError("A PostgreSQL URL is required in production")
+        return self

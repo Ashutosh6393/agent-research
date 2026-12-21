@@ -16,7 +16,7 @@ def test_health_live_starts_without_provider_keys(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", block_network)
     monkeypatch.setattr(socket.socket, "connect_ex", block_network)
 
-    from deepresearch.main import create_app
+    from agent_research.main import create_app
 
     # The test client calls the app in this process, with no listening server.
     with TestClient(create_app()) as client:
