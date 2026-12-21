@@ -1,0 +1,96 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from uuid import UUID
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from agent_research.config import Settings
+from agent_research.research.repositories import ResearchRepository
+from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan
+from agent_research.research.schemas import ResearchReport, ResearchRequest, SearchResult, Source
+from agent_research.research.schemas.planning import PlannedQuery
+from agent_research.research.schemas.storage import StoredJob, StoredPlan, StoredReport, StoredSearch
+
+
+class ResearchStore:
+    def __init__(self, sessions: sessionmaker[Session], *, settings: Settings | None = None):
+        self.sessions = sessions
+        self.settings = settings
+
+    @contextmanager
+    def _owned(self, owner_id: UUID, job_id: UUID, *, write: bool = False) -> Iterator[ResearchRepository]:
+        with self.sessions.begin() as session:
+            # Lock the job for writes so concurrent saves agree on versions and source IDs.
+            yield ResearchRepository(session, owner_id, job_id, lock=write)
+
+    def create_job(self, owner_id: UUID, request: ResearchRequest) -> StoredJob:
+        if self.settings is not None:
+            request = ResearchRequest.model_validate(request, context={
+                "max_query_length": self.settings.max_query_length,
+                "max_iterations": self.settings.max_iterations,
+                "max_budget_usd": self.settings.max_budget_usd,
+            })
+        with self.sessions.begin() as session:
+            return ResearchRepository.create_job(session, owner_id, request)
+
+    def get_job(self, owner_id: UUID, job_id: UUID) -> StoredJob:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.get_job()
+
+    def save_execution(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata) -> None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            repo.save_execution(execution)
+
+    def save_plan(self, owner_id: UUID, job_id: UUID, plan: ResearchPlan) -> StoredPlan:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            return repo.save_plan(plan)
+
+    def read_plan(self, owner_id: UUID, job_id: UUID, version: int) -> StoredPlan:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.read_plan(version)
+
+    def record_search(self, owner_id: UUID, job_id: UUID, plan_id: UUID, query: PlannedQuery,
+                      results: list[SearchResult]) -> StoredSearch:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            return repo.record_search(plan_id, query, results)
+
+    def list_searches(self, owner_id: UUID, job_id: UUID, plan_id: UUID) -> list[StoredSearch]:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.list_searches(plan_id)
+
+    def save_source(self, owner_id: UUID, job_id: UUID, source: Source) -> Source:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            return repo.save_source(source)
+
+    def list_sources(self, owner_id: UUID, job_id: UUID) -> list[Source]:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.list_sources()
+
+    def save_evidence(self, owner_id: UUID, job_id: UUID, plan_id: UUID,
+                      sources: list[Source], evidence: list[Evidence]) -> None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            repo.save_evidence(plan_id, sources, evidence)
+
+    def list_evidence(self, owner_id: UUID, job_id: UUID) -> list[Evidence]:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.list_evidence()
+
+    def save_report(self, owner_id: UUID, job_id: UUID, report: ResearchReport) -> StoredReport:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            return repo.save_report(report)
+
+    def read_report(self, owner_id: UUID, job_id: UUID, version: int) -> StoredReport:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.read_report(version)
+
+    def list_reports(self, owner_id: UUID, job_id: UUID) -> list[StoredReport]:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.list_reports()
+
+    def record_usage(self, owner_id: UUID, job_id: UUID, usage: ModelUsage) -> None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            repo.record_usage(usage)
+
+    def list_usage(self, owner_id: UUID, job_id: UUID) -> list[ModelUsage]:
+        with self._owned(owner_id, job_id) as repo:
+            return repo.list_usage()

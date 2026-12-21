@@ -14,8 +14,8 @@ class ResearchRequest(ResearchData):
     query: Annotated[NonBlank, Field(max_length=MAX_QUERY_LENGTH)]
     depth: Literal["quick", "standard", "deep"] = "standard"
     output_format: Literal["markdown", "json"] = "markdown"
-    max_iterations: Annotated[int, Field(strict=True, ge=1, le=MAX_ITERATIONS)] = MAX_ITERATIONS
-    max_budget_usd: Annotated[Money, Field(gt=0, le=MAX_BUDGET_USD)] = MAX_BUDGET_USD
+    max_iterations: int = Field(default=MAX_ITERATIONS, strict=True, ge=1, le=MAX_ITERATIONS, validate_default=True)
+    max_budget_usd: Money = Field(default=MAX_BUDGET_USD, gt=Decimal(0), le=MAX_BUDGET_USD, validate_default=True)
 
     @field_validator("query", "max_iterations", "max_budget_usd", mode="after")
     @classmethod

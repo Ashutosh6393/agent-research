@@ -1,11 +1,14 @@
 """Settings for the API and database migrations."""
 
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+
+from agent_research.research.schemas.planning import MAX_BUDGET_USD, MAX_ITERATIONS, MAX_QUERY_LENGTH
 
 
 class Settings(BaseSettings):
@@ -17,6 +20,9 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: SecretStr | None = None
     database_timeout_seconds: int = Field(default=3, ge=2, le=10)
+    max_query_length: int = Field(default=MAX_QUERY_LENGTH, ge=1, le=MAX_QUERY_LENGTH)
+    max_iterations: int = Field(default=MAX_ITERATIONS, ge=1, le=MAX_ITERATIONS)
+    max_budget_usd: Decimal = Field(default=MAX_BUDGET_USD, gt=Decimal(0), le=MAX_BUDGET_USD)
 
     @field_validator("database_url")
     @classmethod

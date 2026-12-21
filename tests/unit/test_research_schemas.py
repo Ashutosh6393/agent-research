@@ -49,6 +49,16 @@ def test_plan_only_accepts_queries_for_unique_subquestions():
             ResearchPlan.model_validate(data | changes)
 
 
+def test_request_defaults_cannot_bypass_deployment_caps():
+    from agent_research.research.schemas import ResearchRequest
+
+    with pytest.raises(ValidationError) as error:
+        ResearchRequest.model_validate(
+            {"query": "rail"}, context={"max_iterations": 2, "max_budget_usd": Decimal("0.25")},
+        )
+    assert {item["loc"] for item in error.value.errors()} == {("max_iterations",), ("max_budget_usd",)}
+
+
 def test_evidence_and_source_rules():
     from agent_research.research.schemas import Evidence, ResearchClaim, SearchResult, Source
 

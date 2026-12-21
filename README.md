@@ -6,6 +6,8 @@ agent-research is a research agent for complex questions. It is designed to brea
 
 The new `agent_research` package has a FastAPI foundation. It validates settings, records safe request logs, and checks whether PostgreSQL is ready. Health checks need no model keys.
 
+Phase 2 adds validated research data and local storage. It saves plans, sources, evidence, and report versions under an owned job. Each report cites evidence from that job.
+
 ```powershell
 uv sync --locked
 docker compose --env-file .env.example up -d --wait postgres
@@ -23,7 +25,13 @@ uv run --locked pytest -q
 uv run --locked python main.py --offline --case evidence-checks
 ```
 
-The PostgreSQL test runs when `AGENT_RESEARCH_TEST_DATABASE_URL` points at a dedicated local database named `agent_research_test`. See `implementations/01-foundation/DESIGN.md` for the setup and test commands.
+The PostgreSQL tests run when `AGENT_RESEARCH_TEST_DATABASE_URL` points at a dedicated local database named `agent_research_test`. With that database ready, run this local example to save and read a rail research report without model keys.
+
+```powershell
+uv run --offline --locked pytest -q tests/integration/test_research_persistence.py -k repository_round_trips_owned_job
+```
+
+The app's storage service can use lower limits from settings. The defaults are 5,000 query characters, three rounds, and $0.50 per job. Use `AGENT_RESEARCH_MAX_QUERY_LENGTH`, `AGENT_RESEARCH_MAX_ITERATIONS`, and `AGENT_RESEARCH_MAX_BUDGET_USD`.
 
 ## Target architecture
 
@@ -57,4 +65,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-Phase 2 adds the request, plan, source, and report formats and the code that saves and reads them. Write its detailed design and run the first failing test before changing application code. Record the work in `implementations/02-domain/`.
+Phase 3 connects the research steps to the data formats and storage. Write its detailed design under `implementations/03-pipeline/` before changing application code.
