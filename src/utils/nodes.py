@@ -11,6 +11,7 @@ from langgraph.types import interrupt
 from src.utils.evidence import clean_query, collect_sources
 from src.utils.claims import read_verdicts, review_payload
 from src.utils.limits import LimitReached, message_bytes
+from src.utils.routing import ModelGateway, gateway_reply
 from src.utils.model import llm
 from src.utils.objects import Analyst, Perspectives
 from src.utils.prompts import (
@@ -30,6 +31,8 @@ from src.utils.states import (
 )
 
 def model_reply(messages, *, model, budget, schema=None):
+    if isinstance(model, ModelGateway):
+        return gateway_reply(model, messages, budget, schema)
     if budget is None:
         client = llm() if model is None else model
         return (client.with_structured_output(schema) if schema else client).invoke(messages)

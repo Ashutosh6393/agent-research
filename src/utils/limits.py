@@ -79,6 +79,10 @@ class Budget:
     def prompt_room(self) -> int:
         return min(self.limits.prompt_bytes, self.state["capacity"]["prompt_bytes"] - self.state["used"]["prompt_bytes"])
 
+    @property
+    def output_room(self) -> int:
+        return min(self.limits.reply_tokens, self.state["capacity"]["output_tokens"] - self.state["used"]["output_tokens"])
+
     def fit_prompt(self, messages, render=None, evidence="", keep_tail=1):
         # Keep the first instruction and newest message. Drop older history first.
         messages = list(messages)
@@ -101,20 +105,31 @@ class Budget:
             raise LimitReached("prompt_limit")
         return messages
 
-    def model_call(self, invoke, messages):
+    def model_call(self, invoke, messages, *, fixed_output=None, call_deadline=None):
         remaining = self.check_time()
+        if call_deadline is not None:
+            remaining = min(remaining, call_deadline - self.clock())
+            if remaining <= 0:
+                raise LimitReached("model_timeout")
         used, capacity = self.state["used"], self.state["capacity"]
         if used["model_calls"] >= capacity["model_calls"]:
             raise LimitReached("model_limit")
-        requested = min(self.limits.reply_tokens, capacity["output_tokens"] - used["output_tokens"])
-        if requested <= 0:
+        output_room = self.output_room
+        requested = output_room if fixed_output is None else fixed_output
+        if requested <= 0 or requested > output_room:
             raise LimitReached("output_limit")
-        messages = self.fit_prompt(messages)
+        if fixed_output is None:
+            messages = self.fit_prompt(messages)
+        prompt_size = sum(map(message_bytes, messages))
+        if prompt_size > self.prompt_room:
+            raise LimitReached("prompt_limit")
         used["model_calls"] += 1
-        used["prompt_bytes"] += sum(map(message_bytes, messages))
+        used["prompt_bytes"] += prompt_size
         used["output_tokens"] += requested
         timeout = min(remaining, self.limits.call_seconds)
         result = self.wait_for(lambda: invoke(messages, timeout, requested), timeout, "model")
+        if call_deadline is not None and self.clock() >= call_deadline:
+            raise LimitReached("model_timeout")
         raw = result.get("raw") if isinstance(result, dict) else result
         metadata = getattr(raw, "usage_metadata", None)
         actual = metadata.get("output_tokens") if isinstance(metadata, dict) else None
