@@ -1,0 +1,75 @@
+from typing import Annotated, Literal, Self
+from uuid import UUID, uuid4
+
+from pydantic import AnyHttpUrl, Field, model_validator
+
+from .common import NonBlank, ResearchData, Score, Timestamp
+
+
+class SearchResult(ResearchData):
+    title: NonBlank
+    url: AnyHttpUrl
+    snippet: str
+    provider: NonBlank
+    published_at: Timestamp | None = None
+    retrieved_at: Timestamp
+
+
+class Source(ResearchData):
+    source_id: UUID = Field(default_factory=uuid4)
+    canonical_url: AnyHttpUrl
+    title: NonBlank
+    domain: NonBlank | None = None
+    extracted_content: NonBlank | None = None
+    content_hash: NonBlank | None = None
+    publication_date: Timestamp | None = None
+    retrieval_timestamp: Timestamp
+    extraction_status: Literal["pending", "success", "failed"]
+
+    @model_validator(mode="after")
+    def check_extraction(self) -> Self:
+        if self.extraction_status == "success" and not (self.extracted_content and self.content_hash):
+            raise ValueError("Successful extraction needs text and its content hash")
+        host = self.canonical_url.host
+        if self.domain is not None and self.domain != host:
+            raise ValueError("Domain must match the URL")
+        self.domain = host
+        return self
+
+
+class Evidence(ResearchData):
+    evidence_id: UUID = Field(default_factory=uuid4)
+    source_id: UUID
+    content: NonBlank
+    relevance_score: Score | None = None
+    credibility_score: Score | None = None
+    associated_subquestion_ids: Annotated[list[NonBlank], Field(min_length=1)]
+
+
+class ResearchClaim(ResearchData):
+    statement: NonBlank
+    evidence_ids: Annotated[list[UUID], Field(min_length=1)]
+    confidence: Score
+    limitations: list[NonBlank] = Field(default_factory=list)
+
+
+class ComparisonTable(ResearchData):
+    headings: Annotated[list[NonBlank], Field(min_length=1)]
+    rows: list[list[str]]
+
+    @model_validator(mode="after")
+    def check_row_lengths(self) -> Self:
+        if any(len(row) != len(self.headings) for row in self.rows):
+            raise ValueError("Each row must match the number of headings")
+        return self
+
+
+class ResearchReport(ResearchData):
+    title: NonBlank
+    executive_summary: NonBlank
+    methodology: NonBlank
+    key_findings: list[ResearchClaim]
+    comparison_tables: list[ComparisonTable] = Field(default_factory=list)
+    limitations: list[NonBlank] = Field(default_factory=list)
+    sources: list[UUID]
+    conclusion: NonBlank
