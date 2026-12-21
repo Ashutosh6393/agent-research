@@ -11,6 +11,8 @@ class OfflineCase:
     brief_body: str
     filming_note: str
     expected_stop: str | None = None
+    claims: tuple[dict, ...] = ()
+    verdicts: tuple[dict, ...] = ()
 
 
 CASES = {
@@ -74,4 +76,45 @@ CASES = {
 CASES.update({
     "repeated-search": replace(CASES["train-pause"], name="repeated-search", expected_stop="repeated_search"),
     "deadline": replace(CASES["train-pause"], name="deadline", expected_stop="deadline"),
+    "evidence-checks": OfflineCase(
+        name="evidence-checks",
+        topic="What does the transit notice confirm about the rail pause?",
+        sources=(
+            {"url": "https://rail.example/service-notice", "title": "Transit notice",
+             "content": "Service stopped on May 3. No cause was given."},
+            {"url": "https://rail.example/service-notice?utm_source=feed#notice",
+             "content": "Service stopped on May 3. No cause was given."},
+            {"content": "A broken search row with no URL."},
+        ),
+        brief_body="",
+        filming_note="",
+        claims=(
+            {"text": "Service stopped on May 3.", "evidence": [
+                {"source_id": "A1-S1", "quote": "Service stopped on May 3."},
+            ]},
+            {"text": "An electrical fault caused the pause [unnamed post](https://invented.example/post).",
+             "evidence": [{"source_id": "A1-S9", "quote": "An electrical fault."}]},
+        ),
+        verdicts=({"claim_id": "C1", "evidence_id": "E1", "verdict": "supports"},),
+    ),
+    "disputed-evidence": OfflineCase(
+        name="disputed-evidence",
+        topic="Which date did the train service stop?",
+        sources=(
+            {"url": "https://rail.example/service-notice", "title": "Transit notice",
+             "origin": "City transit office", "content": "Service stopped on May 3."},
+            {"url": "https://operator.example/update", "title": "Operator update",
+             "origin": "Rail operator", "content": "Service stopped on May 4."},
+        ),
+        brief_body="",
+        filming_note="",
+        claims=({"text": "Service stopped on May 3.", "evidence": [
+            {"source_id": "A1-S1", "quote": "Service stopped on May 3."},
+            {"source_id": "A1-S2", "quote": "Service stopped on May 4."},
+        ]},),
+        verdicts=(
+            {"claim_id": "C1", "evidence_id": "E1", "verdict": "supports"},
+            {"claim_id": "C1", "evidence_id": "E2", "verdict": "contradicts"},
+        ),
+    ),
 })

@@ -15,6 +15,7 @@ from langsmith import tracing_context
 from src.deep_agent import build_research_graph
 from src.offline_cases import CASES, OfflineCase
 from src.offline_quality import check_brief
+from src.utils.evidence import clean_url
 from src.utils.limits import RunLimits
 from src.utils.objects import Analyst, Perspectives
 from src.utils.states import SearchQuery
@@ -61,20 +62,15 @@ class _OfflineModel:
         if instructions.startswith("You are an expert being interviewed"):
             return AIMessage(content="I reviewed the supplied source excerpts.")
         if instructions.startswith("You are an expert technical writer"):
-            if any(source["url"] not in request for source in self.case.sources):
+            links = (clean_url(source.get("url")) for source in self.case.sources if source.get("content"))
+            if any(link and link not in request for link in links):
                 raise ValueError("Missing search results for the offline case")
-            return AIMessage(content=self.case.brief_body)
-        if request == "Write a report based upon these memos.":
+            if self.case.claims:
+                return AIMessage(content=json.dumps({"claims": self.case.claims}))
+            return AIMessage(content=f"{self.case.brief_body}\n\n{self.case.filming_note}")
+        if instructions.startswith("Review checked evidence"):
             self.on_report()
-            # Use the memo passed through the graph instead of replacing the final report.
-            _, _, memo = instructions.partition("Here are the memos from your analysts to build your report from:")
-            if not memo.strip():
-                raise ValueError("Missing memo for the offline case")
-            return AIMessage(content=f"## Insights\n{memo.strip()}")
-        if request == "Write the report introduction":
-            return AIMessage(content=f"# {self.case.topic}\n\nResearch brief based on fictional sources.")
-        if request == "Write the report conclusion":
-            return AIMessage(content=f"## What to check before filming\n\n{self.case.filming_note}")
+            return AIMessage(content=json.dumps({"verdicts": self.case.verdicts}))
         raise ValueError("Unknown offline model request")
 
 

@@ -79,14 +79,14 @@ class Budget:
     def prompt_room(self) -> int:
         return min(self.limits.prompt_bytes, self.state["capacity"]["prompt_bytes"] - self.state["used"]["prompt_bytes"])
 
-    def fit_prompt(self, messages, render=None, evidence=""):
+    def fit_prompt(self, messages, render=None, evidence="", keep_tail=1):
         # Keep the first instruction and newest message. Drop older history first.
         messages = list(messages)
         if render is not None:
             messages = render(evidence)
         size = sum(map(message_bytes, messages))
         removed = 0
-        while size > self.prompt_room and len(messages) > 2:
+        while size > self.prompt_room and len(messages) > 1 + keep_tail:
             size -= message_bytes(messages.pop(1))
             removed += 1
         if size > self.prompt_room and render is not None:

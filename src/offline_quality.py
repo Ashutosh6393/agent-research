@@ -3,6 +3,7 @@
 import re
 
 from src.offline_cases import CASES
+from src.utils.evidence import clean_url
 
 
 # Keep expected claims separate from the model's scripted replies.
@@ -24,6 +25,17 @@ EXPECTED_CLAIMS = {
         ("does not prove there was no tunnel",),
     ),
     "no-evidence": (("could not verify",),),
+    "evidence-checks": (
+        ("## Claims and sources",),
+        ("Service stopped on May 3", "https://rail.example/service-notice"),
+        ("## What to check before filming",),
+        ("An electrical fault caused the pause",),
+    ),
+    "disputed-evidence": (
+        ("## Disputed",),
+        ("Supports:", "https://rail.example/service-notice"),
+        ("Contradicts:", "https://operator.example/update"),
+    ),
 }
 
 
@@ -41,7 +53,7 @@ def check_brief(case_name: str, report: str) -> list[str]:
         else:
             problems.append(f"Missing or misplaced support for: {claim}")
 
-    allowed_links = {source["url"] for source in CASES[case_name].sources}
+    allowed_links = {clean_url(source.get("url")) for source in CASES[case_name].sources}
     links = set(re.findall(r"https?://[^\s)<>,]+", report))
     if links - allowed_links:
         problems.append("The brief contains an unknown source link.")

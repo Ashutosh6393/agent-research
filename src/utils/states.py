@@ -21,17 +21,20 @@ class GenerateAnalystsState(TypedDict):
     status: NotRequired[str]
 
 
-class InterviewState(MessagesState):
+class InterviewSearchInput(MessagesState):
+    search_history: NotRequired[list[str]]
+    skipped_rows: NotRequired[int]
+    sources: NotRequired[list[Source]]
+    branch_id: NotRequired[int]
+
+
+class InterviewState(InterviewSearchInput):
     max_num_turns: int  # Number turns of conversation
     context: Annotated[list, operator.add]  # Source docs
     analyst: Analyst  # Analyst asking questions
     interview: str  # Interview transcript
-    sections: list  # Final key we duplicate in outer state for Send() API
-    search_history: NotRequired[list[str]]
+    sections: list  # Completed draft sections
     search_status: NotRequired[str]
-    skipped_rows: NotRequired[int]
-    sources: NotRequired[list[Source]]
-    branch_id: NotRequired[int]
     stop_reason: NotRequired[str]
     budget: NotRequired[BudgetState]
     turn_count: NotRequired[int]
@@ -43,10 +46,11 @@ class SearchQuery(BaseModel):
 
 class ResearchGraphState(GenerateAnalystsState):
     sections: Annotated[list, operator.add]  # Send() API key
-    introduction: str  # Introduction for the final report
-    content: str  # Content for the final report
-    conclusion: str  # Conclusion for the final report
     final_report: str  # Final report
+    sources: NotRequired[list[Source]]
+    claims: NotRequired[list]
+    verdicts: NotRequired[list]
+    search_statuses: NotRequired[list[str]]
     branch_results: Annotated[list, operator.add]
     interview_plans: NotRequired[list]
     run_usage: NotRequired[Usage]

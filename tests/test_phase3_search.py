@@ -5,6 +5,7 @@ from langchain.messages import AIMessage, HumanMessage
 from langsmith import tracing_context
 
 from src.answering_questions import build_interview_graph
+from src.utils.nodes import search_web
 from src.utils.states import SearchQuery
 
 
@@ -42,6 +43,16 @@ class PhaseThreeSearchTests(unittest.TestCase):
                 self.assertEqual(state["stop_reason"], "invalid_query")
                 self.assertEqual(state["budget"]["used"]["search_calls"], 0)
 
+    def test_missing_or_non_text_model_query_never_calls_search(self):
+        for raw_reply in ({}, {"search_query": 4}, None):
+            with self.subTest(raw_reply=raw_reply):
+                model, search = Mock(), Mock()
+                model.with_structured_output.return_value.invoke.return_value = raw_reply
+                result = search_web({"messages": [HumanMessage(content="Review rail notices")]},
+                                    model=model, search=search)
+                self.assertEqual(result["stop_reason"], "invalid_query")
+                search.invoke.assert_not_called()
+
     def test_bad_search_reply_is_reported_as_a_failure(self):
         for response, expected in (({"error": "Unavailable"}, "search_failed"),
                                    ({"results": []}, "no_results"),
@@ -50,6 +61,11 @@ class PhaseThreeSearchTests(unittest.TestCase):
                 state, _ = self.run_interview([response])
                 self.assertEqual(state.get("search_status"), expected)
                 self.assertEqual(state["budget"]["used"]["search_calls"], 1)
+
+    def test_provider_error_takes_precedence_over_empty_results(self):
+        state, _ = self.run_interview([{"results": [], "error": "Provider unavailable"}])
+        self.assertEqual(state["search_status"], "search_failed")
+        self.assertEqual(state["budget"]["used"]["search_calls"], 1)
 
     def test_tracking_links_merge_without_counting_as_two_sources(self):
         state, search = self.run_interview([

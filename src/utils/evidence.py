@@ -19,8 +19,10 @@ class Source(TypedDict):
     origin: str
 
 
-def clean_query(value: str) -> str | None:
-    if any(category(char).startswith("C") or category(char) in {"Zl", "Zp"} for char in value):
+def clean_query(value: object) -> str | None:
+    if not isinstance(value, str) or any(
+        category(char).startswith("C") or category(char) in {"Zl", "Zp"} for char in value
+    ):
         return None
     query = value.strip()
     return query if 1 <= len(query) <= 300 else None
