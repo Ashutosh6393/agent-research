@@ -118,3 +118,5 @@ CASES.update({
         ),
     ),
 })
+
+CASES["xai-credit-switch"] = replace(CASES["evidence-checks"], name="xai-credit-switch")

@@ -65,10 +65,11 @@ def message_bytes(message) -> int:
 
 
 class Budget:
-    def __init__(self, state: BudgetState, limits: RunLimits, clock):
+    def __init__(self, state: BudgetState, limits: RunLimits, clock, *, task="model"):
         self.state: BudgetState = {**state, "used": state["used"].copy()}
         self.limits = limits
         self.clock = clock
+        self.task = task
 
     def check_time(self) -> float:
         remaining = self.state["deadline"] - self.clock()
@@ -199,7 +200,7 @@ def limited_node(state, *, node, limits, clock, allow_repeated=False, **kwargs):
     reason = state.get("stop_reason")
     if reason and not (allow_repeated and reason == "repeated_search" and state.get("context")):
         return {}
-    budget = Budget(state["budget"], limits, clock)
+    budget = Budget(state["budget"], limits, clock, task=node.__name__)
     try:
         changes = node(state, budget=budget, **kwargs)
     except LimitReached as error:

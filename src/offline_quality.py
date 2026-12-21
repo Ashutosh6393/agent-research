@@ -38,6 +38,8 @@ EXPECTED_CLAIMS = {
     ),
 }
 
+EXPECTED_CLAIMS["xai-credit-switch"] = EXPECTED_CLAIMS["evidence-checks"]
+
 
 def check_brief(case_name: str, report: str) -> list[str]:
     problems = []

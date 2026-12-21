@@ -18,6 +18,7 @@ from src.offline_quality import check_brief
 from src.research.evidence import clean_url
 from src.utils.limits import RunLimits
 from src.schemas.analysts import Analyst, Perspectives
+from src.schemas.replies import ClaimBatch, VerdictBatch
 from src.utils.states import SearchQuery
 
 
@@ -90,25 +91,52 @@ class _OfflineSearch:
             raise _SearchFailed from None
 
 
-def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, search=None) -> str:
+class _OfflineGateway:
+    allow_openai = True
+
+    def __init__(self, model, route_mode, record):
+        self.model = model
+        self.route_mode = route_mode
+        self.record_route = record
+
+    def invoke_route(self, provider, messages, *, schema, timeout, max_tokens):
+        if schema is ClaimBatch and provider == "xai":
+            # The sample exhausts credits only after it has collected evidence.
+            return {"provider": provider, "error": "credits_exhausted", "detail": "private-provider-error"}
+        if schema in (Perspectives, SearchQuery):
+            output = self.model.with_structured_output(schema).invoke(messages)
+        else:
+            output = self.model.invoke(messages)
+            if schema in (ClaimBatch, VerdictBatch):
+                output = json.loads(output.content)
+        return {"provider": provider, "output": output}
+
+
+def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, search=None,
+                     route_mode="xai-first") -> str:
     if isinstance(case, str):
         case = CASES[case]
     run_id = uuid4().hex
     start = clock()
 
-    def emit(event, step, outcome, *, error_label=None, usage=None):
+    def emit(event, step, outcome, *, error_label=None, usage=None, **details):
         record = {
             "run_id": run_id,
             "step": step,
             "event": event,
             "elapsed_ms": round((clock() - start) * 1000),
             "outcome": outcome,
+            **details,
         }
         if error_label is not None:
             record["error_label"] = error_label
         if usage is not None:
             record["usage"] = usage
         print(json.dumps(record), file=event_output, flush=True)
+
+    def record_route(event, *, task, provider, reason, **details):
+        outcome = "switched" if event == "model_switch" else "failed" if reason else "completed"
+        emit(event, task, outcome, task=task, provider=provider, model=f"fixture-{provider}", reason=reason, **details)
 
     emit("start", "research", "running")
     error_label = "run_failed"
@@ -124,8 +152,10 @@ def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, 
         with tracing_context(enabled=False):
             # Only our analyst type is needed in this temporary checkpoint.
             serde = JsonPlusSerializer(allowed_msgpack_modules=[(Analyst.__module__, Analyst.__name__)])
+            model = _OfflineModel(case, on_report)
+            routed_model = _OfflineGateway(model, route_mode, record_route) if case.name == "xai-credit-switch" else model
             graph = build_research_graph(
-                model=_OfflineModel(case, on_report), search=_OfflineSearch(case, search),
+                model=routed_model, search=_OfflineSearch(case, search),
                 limits=limits, clock=(lambda: work_time) if case.expected_stop == "deadline" else monotonic,
             ).compile(checkpointer=InMemorySaver(serde=serde))
             config = {"configurable": {"thread_id": run_id}, "recursion_limit": 64}
