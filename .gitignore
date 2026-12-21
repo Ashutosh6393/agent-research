@@ -10,3 +10,6 @@ wheels/
 .venv
 
 .env
+
+# Local plans, phase designs, and progress notes
+/implementations/
