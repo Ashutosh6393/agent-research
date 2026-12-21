@@ -15,6 +15,7 @@ dependencies = [
     { name = "langgraph" },
     { name = "langgraph-cli", extra = ["inmem"] },
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "python-dotenv" },
 ]
 
@@ -33,6 +34,7 @@ requires-dist = [
     { name = "langgraph", specifier = ">=1.2.18" },
     { name = "langgraph-cli", extras = ["inmem"], specifier = ">=0.4.40" },
     { name = "pydantic", specifier = ">=2.14.1" },
+    { name = "pydantic-settings", specifier = ">=2.16.1" },
     { name = "python-dotenv", specifier = ">=1.2.1" },
 ]
 

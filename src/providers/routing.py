@@ -36,9 +36,13 @@ def gateway_reply(gateway: ModelGateway, messages, budget, schema):
                 return reply["output"]
         raise LimitReached("model_failed")
 
-    result = budget.model_call(partial(invoke, "xai"), prompt, fixed_output=output_cap, call_deadline=deadline)
+    provider = budget.state.get("provider", "xai")
+    if provider == "openai" and gateway.allow_openai is not True:
+        raise LimitReached("xai_credits_exhausted")
+    result = budget.model_call(partial(invoke, provider), prompt, fixed_output=output_cap, call_deadline=deadline)
     if result is not _XAI_CREDITS_EXHAUSTED:
         return result
     if gateway.allow_openai is not True:
         raise LimitReached("xai_credits_exhausted")
+    budget.state["provider"] = "openai"
     return budget.model_call(partial(invoke, "openai"), prompt, fixed_output=output_cap, call_deadline=deadline)

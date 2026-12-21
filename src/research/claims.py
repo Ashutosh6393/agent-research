@@ -5,7 +5,10 @@ import json
 import re
 from typing import TypedDict
 
-from src.utils.evidence import Source, clean_url
+from pydantic import ValidationError
+
+from src.research.evidence import Source, clean_url
+from src.schemas.replies import ClaimReply, EvidenceReply, VerdictReply
 
 
 _LINK = re.compile(r"!?\[([^\]\n]+)\]\(([^\s)]+)\)")
@@ -119,21 +122,23 @@ def read_draft(draft, local) -> list[DraftClaim]:
 
 
 def check_claim(item, local) -> DraftClaim | None:
-    if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+    try:
+        claim = ClaimReply.model_validate(item)
+    except ValidationError:
         return None
-    text = plain_text(item["text"])[:600]
+    text = plain_text(claim.text)
     if not text:
         return None
-    proposed = item.get("evidence")
+    proposed = claim.evidence
     evidence: list[Reference] = []
-    if not isinstance(proposed, list):
-        proposed = []
     for reference in proposed[:8]:
-        if not isinstance(reference, dict) or not isinstance(reference.get("source_id"), str):
+        try:
+            citation_reply = EvidenceReply.model_validate(reference)
+        except ValidationError:
             continue
-        source = local.get(reference["source_id"])
-        quote = reference.get("quote")
-        if source is None or not isinstance(quote, str) or len(quote) > 1000 or not normalized(quote):
+        source = local.get(citation_reply.source_id)
+        quote = citation_reply.quote
+        if source is None:
             continue
         if any(normalized(quote) in normalized(excerpt) for excerpt in source["excerpts"]):
             evidence.append({"url": source["url"], "quote": normalized(quote), "label": ""})
@@ -153,17 +158,16 @@ def read_verdicts(text, sent):
     verdicts = {}
     conflicts = {}
     for item in proposed if isinstance(proposed, list) else []:
-        if not isinstance(item, dict):
+        try:
+            verdict = VerdictReply.model_validate(item)
+        except ValidationError:
             continue
-        claim_id, evidence_id, value = (item.get(key) for key in ("claim_id", "evidence_id", "verdict"))
-        if not all(isinstance(field, str) for field in (claim_id, evidence_id, value)):
-            continue
-        key = (claim_id, evidence_id)
-        if key in allowed and value in {"supports", "contradicts", "unresolved"}:
+        key = (verdict.claim_id, verdict.evidence_id)
+        value = verdict.verdict
+        if key in allowed:
             verdicts[key] = value if verdicts.get(key, value) == value else "unresolved"
-            related = item.get("conflicts_with")
-            if value == "supports" and isinstance(related, list):
-                conflicts.setdefault(key, set()).update(other for other in related if isinstance(other, str))
+            if value == "supports":
+                conflicts.setdefault(key, set()).update(verdict.conflicts_with)
     backed = {key[0] for key, value in verdicts.items() if value == "supports"}
     return [{"claim_id": key[0], "evidence_id": key[1], "verdict": value,
              "conflicts_with": sorted((conflicts.get(key, set()) & backed) - {key[0]}) if value == "supports" else []}

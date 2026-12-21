@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from math import isfinite
 from threading import Thread
 from time import monotonic
-from typing import TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 
 class Usage(TypedDict):
@@ -18,6 +18,7 @@ class BudgetState(TypedDict):
     capacity: Usage
     used: Usage
     deadline: float
+    provider: NotRequired[Literal["openai"]]
 
 
 def empty_usage() -> Usage:

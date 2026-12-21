@@ -15,9 +15,9 @@ from langsmith import tracing_context
 from src.deep_agent import build_research_graph
 from src.offline_cases import CASES, OfflineCase
 from src.offline_quality import check_brief
-from src.utils.evidence import clean_url
+from src.research.evidence import clean_url
 from src.utils.limits import RunLimits
-from src.utils.objects import Analyst, Perspectives
+from src.schemas.analysts import Analyst, Perspectives
 from src.utils.states import SearchQuery
 
 

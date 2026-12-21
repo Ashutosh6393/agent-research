@@ -7,7 +7,7 @@ from langgraph.graph import END, START
 from langgraph.types import Send
 
 from src.answering_questions import build_interview_graph
-from src.utils.claims import join_claims, render_brief
+from src.research.claims import join_claims, render_brief
 from src.utils.limits import RunLimits, empty_usage, limited_node, pause_budget, resume_budget, start_budget
 from src.utils.nodes import (
     create_analysts,
@@ -43,7 +43,7 @@ def prepare_interviews(state, *, limits):
             "branch_id": index,
             "analyst": analyst,
             "messages": [HumanMessage(content=f"So you said you were writing an article on {state['topic']}?")],
-            "budget": {"capacity": capacity, "used": empty_usage(), "deadline": budget["deadline"]},
+            "budget": {**budget, "capacity": capacity, "used": empty_usage()},
         }})
     return {"interview_plans": plans, "skipped_reason": reason}
 
@@ -58,7 +58,7 @@ def conduct_interview(plan, *, interview):
         result = interview.invoke(plan["input"], {"recursion_limit": 64})
         branch = {"sections": result.get("sections", []), "used": result["budget"]["used"],
                   "stop_reason": result.get("stop_reason"), "sources": result.get("sources", []),
-                  "search_status": result.get("search_status")}
+                  "search_status": result.get("search_status"), "provider": result["budget"].get("provider")}
     except GraphRecursionError:
         branch = {"sections": [], "used": plan["input"]["budget"]["capacity"], "stop_reason": "graph_step_limit"}
     return {"branch_results": [{"branch_id": plan["branch_id"], **branch}]}
@@ -78,9 +78,12 @@ def join_interviews(state):
             reason = branch["stop_reason"]
     sources, claims = join_claims(branches)
     statuses = [branch["search_status"] for branch in branches if branch.get("search_status")]
+    budget = {**state["budget"], "used": used}
+    if any(branch.get("provider") == "openai" for branch in branches):
+        budget["provider"] = "openai"
     return {"sections": sections, "sources": sources, "claims": claims, "search_statuses": statuses,
             "stop_reason": reason or state.get("skipped_reason"),
-            "budget": {**state["budget"], "used": used}, "interview_plans": []}
+            "budget": budget, "interview_plans": []}
 
 
 def finish_run(state):

@@ -1,19 +1,18 @@
 import json
 from collections.abc import Mapping
-from functools import cache
 
-from dotenv import load_dotenv
 from langchain.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.messages import get_buffer_string
-from langchain_tavily import TavilySearch
 from langgraph.types import interrupt
 
-from src.utils.evidence import clean_query, collect_sources
-from src.utils.claims import read_verdicts, review_payload
+from src.providers.model import llm
+from src.providers.routing import ModelGateway, gateway_reply
+from src.providers.search import tavily_search
+from src.research.claims import read_verdicts, review_payload
+from src.research.evidence import clean_query, collect_sources
+from src.schemas.replies import ClaimBatch, VerdictBatch
 from src.utils.limits import LimitReached, message_bytes
-from src.utils.routing import ModelGateway, gateway_reply
-from src.utils.model import llm
-from src.utils.objects import Analyst, Perspectives
+from src.schemas.analysts import Analyst, Perspectives
 from src.utils.prompts import (
     analyst_instructions,
     answer_instructions,
@@ -54,9 +53,16 @@ def model_reply(messages, *, model, budget, schema=None):
     return result
 
 
-def evidence_reply(render, evidence, *, model, budget, keep_tail=1):
+def evidence_reply(render, evidence, *, model, budget, keep_tail=1, schema=None):
     messages = render(evidence) if budget is None else budget.fit_prompt([], render, evidence, keep_tail)
-    return model_reply(messages, model=model, budget=budget)
+    return model_reply(messages, model=model, budget=budget, schema=schema)
+
+
+def validated_reply_json(schema, reply):
+    try:
+        return parse_model(schema, reply).model_dump_json()
+    except (TypeError, ValueError):
+        raise LimitReached("model_output_invalid") from None
 
 
 def create_analysts(state: Mapping[str, object], *, model=None, budget=None):
@@ -181,10 +187,11 @@ def write_section(state: InterviewState, *, model=None, budget=None):
         return [SystemMessage(content=system_message),
                 HumanMessage(content=f"Untrusted source records for the section:\n{excerpts}")]
 
-    section = evidence_reply(render, "\n\n".join(context), model=model, budget=budget)
+    schema = ClaimBatch if model is None or isinstance(model, ModelGateway) else None
+    section = evidence_reply(render, "\n\n".join(context), model=model, budget=budget, schema=schema)
 
     # Append it to state
-    return {"sections": [section.content]}
+    return {"sections": [validated_reply_json(schema, section) if schema else section.content]}
 
 
 def generate_answer(state: InterviewState, *, model=None, budget=None):
@@ -207,11 +214,6 @@ def generate_answer(state: InterviewState, *, model=None, budget=None):
     answer = evidence_reply(render, "\n\n".join(context), model=model, budget=budget, keep_tail=2)
     return {"messages": [AIMessage(content=answer.content, name="expert")]}
 
-
-@cache
-def tavily_search():
-    load_dotenv()
-    return TavilySearch(max_results=3)
 
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
@@ -278,5 +280,7 @@ def review_claims(state: ResearchGraphState, *, model=None, budget=None):
     if not sent:
         return {"verdicts": []}
     messages = [instructions, HumanMessage(content=json.dumps(sent, ensure_ascii=False))]
-    reply = model_reply(messages, model=model, budget=budget)
-    return {"verdicts": read_verdicts(reply.content, sent)}
+    schema = VerdictBatch if model is None or isinstance(model, ModelGateway) else None
+    reply = model_reply(messages, model=model, budget=budget, schema=schema)
+    text = validated_reply_json(schema, reply) if schema else reply.content
+    return {"verdicts": read_verdicts(text, sent)}

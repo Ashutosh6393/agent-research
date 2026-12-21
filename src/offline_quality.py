@@ -3,7 +3,7 @@
 import re
 
 from src.offline_cases import CASES
-from src.utils.evidence import clean_url
+from src.research.evidence import clean_url
 
 
 # Keep expected claims separate from the model's scripted replies.

@@ -2,11 +2,12 @@ import operator
 from typing import Annotated, Any, NotRequired, TypedDict
 
 from langgraph.graph import MessagesState, StateGraph
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from src.utils.limits import BudgetState, Usage
-from src.utils.evidence import Source
-from src.utils.objects import Analyst
+from src.research.evidence import Source
+from src.schemas.analysts import Analyst
+from src.schemas.replies import SearchQuery as SearchQuery
 
 
 class GenerateAnalystsState(TypedDict):
@@ -38,10 +39,6 @@ class InterviewState(InterviewSearchInput):
     stop_reason: NotRequired[str]
     budget: NotRequired[BudgetState]
     turn_count: NotRequired[int]
-
-
-class SearchQuery(BaseModel):
-    search_query: str = Field(description="Search query for retrieval.")
 
 
 class ResearchGraphState(GenerateAnalystsState):

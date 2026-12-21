@@ -54,3 +54,26 @@ class PhaseFourRoutingTests(unittest.TestCase):
         self.assertEqual(budget.state["used"]["model_calls"], 2)
         self.assertEqual(budget.state["used"]["prompt_bytes"], 2 * sum(map(message_bytes, messages)))
         self.assertEqual(budget.state["used"]["output_tokens"], 128)
+
+    def test_confirmed_switch_sticks_to_this_run(self):
+        class FakeGateway:
+            allow_openai = True
+
+            def __init__(self):
+                self.calls = []
+
+            def invoke_route(self, provider, messages, *, schema, timeout, max_tokens):
+                self.calls.append(provider)
+                if provider == "xai":
+                    return {"provider": provider, "error": "credits_exhausted"}
+                return {"provider": provider, "output": "success"}
+
+        limits = RunLimits()
+        state = {"capacity": limits.capacity(), "used": empty_usage(), "deadline": 10.0}
+        gateway = FakeGateway()
+        prompt = [HumanMessage(content="Offline example")]
+        first = Budget(state, limits, lambda: 0.0)
+        model_reply(prompt, model=gateway, budget=first)
+        model_reply(prompt, model=gateway, budget=Budget(first.state, limits, lambda: 0.0))
+        model_reply(prompt, model=gateway, budget=Budget(state, limits, lambda: 0.0))
+        self.assertEqual(gateway.calls, ["xai", "openai", "openai", "xai", "openai"])
