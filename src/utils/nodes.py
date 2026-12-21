@@ -1,3 +1,6 @@
+from collections.abc import Mapping
+from functools import cache
+
 from dotenv import load_dotenv
 from langchain.messages import HumanMessage, SystemMessage
 from langchain_core.messages import get_buffer_string
@@ -23,11 +26,8 @@ from src.utils.states import (
     parse_model,
 )
 
-load_dotenv()
-
-
 # nodes
-def create_analysts(state: GenerateAnalystsState):
+def create_analysts(state: Mapping[str, object], *, model=None):
     """Create analysts"""
 
     topic = state.get("topic")
@@ -45,7 +45,7 @@ def create_analysts(state: GenerateAnalystsState):
     human_analyst_feedback = state.get("human_analyst_feedback", "")
 
     # Enforce structured output
-    structured_llm = llm.with_structured_output(Perspectives)
+    structured_llm = (llm() if model is None else model).with_structured_output(Perspectives)
 
     # System message
     system_message = analyst_instructions.format(
@@ -106,7 +106,7 @@ def dummy(state: GenerateAnalystsState):
     pass
 
 
-def generate_question(state: InterviewState):
+def generate_question(state: InterviewState, *, model=None):
     """Node to generate a question"""
 
     # Get state
@@ -117,7 +117,7 @@ def generate_question(state: InterviewState):
 
     # Generate question
     system_message = question_instructions.format(goals=analyst.persona)
-    question = llm.invoke([SystemMessage(content=system_message)] + messages)
+    question = (llm() if model is None else model).invoke([SystemMessage(content=system_message)] + messages)
 
     # Write messages to state
     return {"messages": [question]}
@@ -136,7 +136,7 @@ def save_interview(state: InterviewState):
     return {"interview": interview}
 
 
-def write_section(state: InterviewState):
+def write_section(state: InterviewState, *, model=None):
     """Node to answer a question"""
     # Get state
     interview = state["interview"]
@@ -148,7 +148,7 @@ def write_section(state: InterviewState):
 
     # Write section using either the gathered source docs from interview (context) or the interview itself (interview)
     system_message = section_writer_instructions.format(focus=analyst.description)
-    section = llm.invoke(
+    section = (llm() if model is None else model).invoke(
         [SystemMessage(content=system_message)]
         + [HumanMessage(content=f"Use this source to write your section: {context}")]
     )
@@ -157,7 +157,7 @@ def write_section(state: InterviewState):
     return {"sections": [section.content]}
 
 
-def generate_answer(state: InterviewState):
+def generate_answer(state: InterviewState, *, model=None):
     """Node to answer a question"""
 
     # Get state
@@ -170,7 +170,7 @@ def generate_answer(state: InterviewState):
 
     # Answer question
     system_message = answer_instructions.format(goals=analyst.persona, context=context)
-    answer = llm.invoke([SystemMessage(content=system_message)] + messages)
+    answer = (llm() if model is None else model).invoke([SystemMessage(content=system_message)] + messages)
 
     # Name the message as coming from the expert
     answer.name = "expert"
@@ -179,17 +179,20 @@ def generate_answer(state: InterviewState):
     return {"messages": [answer]}
 
 
-tavily_search = TavilySearch(max_results=3)
+@cache
+def tavily_search():
+    load_dotenv()
+    return TavilySearch(max_results=3)
 
 search_instructions_system_message = SystemMessage(content=search_instructions)
 
 
 # node
-def search_web(state: InterviewState):
+def search_web(state: InterviewState, *, model=None, search=None):
     """Retrieve docs from web search"""
 
     # Search query
-    structured_llm = llm.with_structured_output(SearchQuery)
+    structured_llm = (llm() if model is None else model).with_structured_output(SearchQuery)
     search_query = parse_model(
         SearchQuery,
         structured_llm.invoke(
@@ -198,8 +201,7 @@ def search_web(state: InterviewState):
     )
 
     # Search
-    # search_docs = tavily_search.invoke(search_query.search_query) # updated 1.0
-    data = tavily_search.invoke({"query": search_query.search_query})
+    data = (tavily_search() if search is None else search).invoke({"query": search_query.search_query})
     search_docs = data.get("results", data)
 
     # Format
@@ -213,35 +215,11 @@ def search_web(state: InterviewState):
     return {"context": [formatted_search_docs]}
 
 
-def search_web2(state: InterviewState):
-    """Retrieve docs from web search"""
-
-    # Search query
-    structured_llm = llm.with_structured_output(SearchQuery)
-    search_query = parse_model(
-        SearchQuery,
-        structured_llm.invoke(
-            [search_instructions_system_message] + state["messages"]
-        ),
-    )
-
-    # Search
-    # search_docs = tavily_search.invoke(search_query.search_query) # updated 1.0
-    data = tavily_search.invoke({"query": search_query.search_query})
-    search_docs = data.get("results", data)
-
-    # Format
-    formatted_search_docs = "\n\n---\n\n".join(
-        [
-            f'<Document href="{doc["url"]}"/>\n{doc["content"]}\n</Document>'
-            for doc in search_docs
-        ]
-    )
-
-    return {"context": [formatted_search_docs]}
+def search_web2(state: InterviewState, *, model=None, search=None):
+    return search_web(state, model=model, search=search)
 
 
-def write_report(state: ResearchGraphState):
+def write_report(state: ResearchGraphState, *, model=None):
     # Full set of sections
     sections = state["sections"]
     topic = state["topic"]
@@ -253,14 +231,14 @@ def write_report(state: ResearchGraphState):
     system_message = report_writer_instructions.format(
         topic=topic, context=formatted_str_sections
     )
-    report = llm.invoke(
+    report = (llm() if model is None else model).invoke(
         [SystemMessage(content=system_message)]
         + [HumanMessage(content=f"Write a report based upon these memos.")]
     )
     return {"content": report.content}
 
 
-def write_introduction(state: ResearchGraphState):
+def write_introduction(state: ResearchGraphState, *, model=None):
     # Full set of sections
     sections = state["sections"]
     topic = state["topic"]
@@ -273,14 +251,14 @@ def write_introduction(state: ResearchGraphState):
     instructions = intro_conclusion_instructions.format(
         topic=topic, formatted_str_sections=formatted_str_sections
     )
-    intro = llm.invoke(
+    intro = (llm() if model is None else model).invoke(
         [SystemMessage(content=instructions)]
         + [HumanMessage(content="Write the report introduction")]
     )
     return {"introduction": intro.content}
 
 
-def write_conclusion(state: ResearchGraphState):
+def write_conclusion(state: ResearchGraphState, *, model=None):
 
     # Full set of sections
     sections = state["sections"]
@@ -294,7 +272,7 @@ def write_conclusion(state: ResearchGraphState):
     instructions = intro_conclusion_instructions.format(
         topic=topic, formatted_str_sections=formatted_str_sections
     )
-    conclusion = llm.invoke(
+    conclusion = (llm() if model is None else model).invoke(
         [SystemMessage(content=instructions)]
         + [HumanMessage(content="Write the report conclusion")]
     )

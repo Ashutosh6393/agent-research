@@ -1,14 +1,10 @@
 from typing import Literal
 
-from dotenv import load_dotenv
 from langchain.messages import AIMessage, HumanMessage
 from langgraph.graph import END
 from langgraph.types import Send
 
 from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState
-
-load_dotenv()
-
 
 # edges
 def should_continue(

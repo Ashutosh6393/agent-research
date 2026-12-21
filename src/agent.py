@@ -18,4 +18,4 @@ builder.add_conditional_edges(
 )
 builder.add_edge("dummy", END)
 
-graph = builder.compile(interrupt_before=["human_feedback"])
+graph = builder.compile()
