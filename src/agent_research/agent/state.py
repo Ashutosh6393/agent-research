@@ -1,0 +1,34 @@
+from decimal import Decimal
+from typing import Literal, NotRequired, TypedDict
+
+from pydantic import BaseModel, Field, JsonValue
+
+RunOutcome = Literal["completed", "partial", "failed", "timed_out"]
+JsonRecord = dict[str, JsonValue]
+
+
+class RunLimits(BaseModel):
+    seconds: float = Field(default=180, gt=0, le=180)
+    searches: int = Field(default=15, ge=1, le=15)
+    pages: int = Field(default=30, ge=1, le=30)
+    estimated_call_cost: Decimal = Field(default=Decimal("0.05"), gt=Decimal(0), le=Decimal("0.50"))
+    output_tokens: int = Field(default=1200, ge=1, le=1200)
+
+
+class SearchHit(TypedDict):
+    result: JsonRecord
+    subquestion_ids: list[str]
+
+
+class ResearchState(TypedDict):
+    format_version: int
+    job_id: str
+    execution_id: str
+    request: JsonRecord
+    issues: list[str]
+    plan: NotRequired[JsonRecord]
+    plan_id: NotRequired[str]
+    hits: NotRequired[list[SearchHit]]
+    evidence: NotRequired[list[JsonRecord]]
+    draft: NotRequired[JsonRecord]
+    report: NotRequired[JsonRecord]

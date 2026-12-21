@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import Protocol
 
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from .schemas import ModelUsage, ResearchReport, ResearchRequest, SearchResult, Source
 from .schemas.common import NonBlank, ResearchData
@@ -11,6 +11,10 @@ from .schemas.common import NonBlank, ResearchData
 
 class ModelProvider(Protocol):
     def generate(self, task: str) -> tuple[str, ModelUsage]: ...
+
+
+class StructuredModelProvider(Protocol):
+    def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]: ...
 
 
 class SearchProvider(Protocol):

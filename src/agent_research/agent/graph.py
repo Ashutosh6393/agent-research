@@ -1,0 +1,41 @@
+import logging
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from langgraph.graph import END, START, StateGraph
+
+from .state import ResearchState
+
+logger = logging.getLogger(__name__)
+
+
+def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], clock: Callable[[], float]):
+    graph = StateGraph(ResearchState)  # type: ignore[bad-specialization]
+    for name, step in steps.items():
+        graph.add_node(name, _logged_step(name, step, clock))
+    graph.add_edge(START, "plan")
+    graph.add_edge("plan", "search")
+    graph.add_edge("search", "extract")
+    graph.add_conditional_edges("extract", _evidence_route, {"synthesize": "synthesize", "verify": "verify"})
+    graph.add_edge("synthesize", "verify")
+    graph.add_edge("verify", END)
+    return graph.compile()
+
+
+def _evidence_route(state: ResearchState) -> str:
+    return "synthesize" if state["evidence"] else "verify"
+
+
+def _logged_step(name: str, step: Callable, clock: Callable[[], float]):
+    def run(state: ResearchState) -> dict:
+        started = clock()
+        outcome = "completed"
+        try:
+            return step(state)
+        except Exception:
+            outcome = "stopped"
+            raise
+        finally:
+            logger.info("research_step execution=%s step=%s outcome=%s duration_ms=%d",
+                        state["execution_id"], name, outcome, (clock() - started) * 1000)
+    return run

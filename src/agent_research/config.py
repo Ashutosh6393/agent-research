@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     max_query_length: int = Field(default=MAX_QUERY_LENGTH, ge=1, le=MAX_QUERY_LENGTH)
     max_iterations: int = Field(default=MAX_ITERATIONS, ge=1, le=MAX_ITERATIONS)
     max_budget_usd: Decimal = Field(default=MAX_BUDGET_USD, gt=Decimal(0), le=MAX_BUDGET_USD)
+    max_searches: int = Field(default=15, ge=1, le=15)
+    max_pages: int = Field(default=30, ge=1, le=30)
+    run_timeout_seconds: int = Field(default=180, ge=1, le=180)
 
     @field_validator("database_url")
     @classmethod

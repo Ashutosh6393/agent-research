@@ -1,0 +1,53 @@
+import re
+from uuid import UUID
+
+from pydantic import Field
+
+from agent_research.research.schemas import Evidence, ResearchClaim, ResearchReport
+from agent_research.research.schemas.common import ResearchData
+
+MODEL_LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\]\s*[\[(]|<[^>]+>")
+
+
+class ReportDraft(ResearchData):
+    findings: list[ResearchClaim] = Field(max_length=25)
+
+
+def verify_draft(title: str, questions: dict[str, str], evidence: list[Evidence],
+                 draft: ReportDraft) -> tuple[ResearchReport, list[str]]:
+    known = {item.evidence_id: item for item in evidence}
+    findings = []
+    sources: dict[UUID, None] = {}
+    coverage: set[str] = set()
+    issues = []
+    limitations = []
+    for finding in draft.findings:
+        if any(key not in known for key in finding.evidence_ids):
+            if "invalid_citation" not in issues:
+                issues.append("invalid_citation")
+                limitations.append("A finding was removed because its citation was unavailable.")
+            continue
+        safe_notes = [note for note in finding.limitations if not MODEL_LINK.search(note)]
+        unsafe_statement = MODEL_LINK.search(finding.statement)
+        if unsafe_statement or len(safe_notes) != len(finding.limitations):
+            if "model_written_link" not in issues:
+                issues.append("model_written_link")
+                limitations.append("A link supplied by the model was removed.")
+        if unsafe_statement:
+            continue
+        findings.append(finding.model_copy(update={"limitations": safe_notes}))
+        for key in finding.evidence_ids:
+            item = known[key]
+            sources[item.source_id] = None
+            coverage.update(item.associated_subquestion_ids)
+    missing = [question for key, question in questions.items() if key not in coverage]
+    if missing:
+        issues.append("missing_coverage")
+        limitations.extend(f"Evidence did not establish an answer to: {question}" for question in missing)
+    return ResearchReport(
+        title=title,
+        executive_summary=" ".join(item.statement for item in findings) or "No findings could be verified.",
+        methodology="Planned one research round, searched for sources, and checked evidence links.",
+        key_findings=findings, limitations=limitations, sources=list(sources),
+        conclusion="See the cited findings and research limits." if findings else "More evidence is needed.",
+    ), issues

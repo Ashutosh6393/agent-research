@@ -12,6 +12,10 @@ from agent_research.research.schemas.planning import PlannedQuery
 from agent_research.research.schemas.storage import StoredJob, StoredPlan, StoredReport, StoredSearch
 
 
+class RunNotAvailable(ValueError):
+    pass
+
+
 class ResearchStore:
     def __init__(self, sessions: sessionmaker[Session], *, settings: Settings | None = None):
         self.sessions = sessions
@@ -36,6 +40,23 @@ class ResearchStore:
     def get_job(self, owner_id: UUID, job_id: UUID) -> StoredJob:
         with self._owned(owner_id, job_id) as repo:
             return repo.get_job()
+
+    def start_run(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata) -> None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            job = repo.get_job()
+            if job.status != "queued" or job.request is None:
+                raise RunNotAvailable("job_not_available")
+            repo.save_execution(execution)
+
+    def finish_run(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata,
+                   report: ResearchReport | None) -> StoredReport | None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            job = repo.get_job()
+            if job.status != "running" or job.execution is None or job.execution.execution_id != execution.execution_id:
+                raise RunNotAvailable("job_not_available")
+            stored = repo.save_report(report) if report is not None else None
+            repo.save_execution(execution)
+            return stored
 
     def save_execution(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata) -> None:
         with self._owned(owner_id, job_id, write=True) as repo:

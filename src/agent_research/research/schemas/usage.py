@@ -18,7 +18,7 @@ class ExecutionMetadata(ResearchData):
     retry_count: Count = 0
     fallback_count: Count = 0
     model_versions: dict[NonBlank, NonBlank] = Field(default_factory=dict)
-    execution_status: Literal["running", "completed", "failed", "canceled"]
+    execution_status: Literal["running", "completed", "partial", "timed_out", "failed", "canceled"]
 
     @model_validator(mode="after")
     def check_times(self) -> Self:

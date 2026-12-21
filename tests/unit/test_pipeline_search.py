@@ -29,3 +29,21 @@ def test_tavily_distinguishes_empty_reply_from_invalid_reply():
         TavilySearchProvider(lambda _: {"results": "not a list"}).search("rail")
     with pytest.raises(SearchFailure, match="invalid_search_query"):
         TavilySearchProvider(lambda _: pytest.fail("Called search with an invalid query")).search("rail\nnotice")
+
+
+def test_tavily_factory_can_use_an_offline_transport():
+    import json
+
+    import httpx
+    from pydantic import SecretStr
+
+    from agent_research.tools.search.tavily import create_tavily_provider
+
+    def request(message):
+        assert str(message.url) == "https://api.tavily.com/search"
+        assert json.loads(message.content) == {"query": "rail notice", "max_results": 5, "include_answer": False}
+        assert message.extensions["timeout"]["read"] == 3
+        return httpx.Response(200, json={"results": []})
+
+    provider = create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(request))
+    assert provider.search_with_timeout("rail notice", timeout_seconds=3) == []

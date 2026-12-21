@@ -8,6 +8,8 @@ The new `agent_research` package has a FastAPI foundation. It validates settings
 
 Phase 2 adds validated research data and local storage. It saves plans, sources, evidence, and report versions under an owned job. Each report cites evidence from that job.
 
+Phase 3 adds an offline research workflow. It runs one round of planning, search, page reading, and report writing. The sample uses fixed replies and needs no model keys.
+
 ```powershell
 uv sync --locked
 docker compose --env-file .env.example up -d --wait postgres
@@ -32,6 +34,14 @@ uv run --offline --locked pytest -q tests/integration/test_research_persistence.
 ```
 
 The app's storage service can use lower limits from settings. The defaults are 5,000 query characters, three rounds, and $0.50 per job. Use `AGENT_RESEARCH_MAX_QUERY_LENGTH`, `AGENT_RESEARCH_MAX_ITERATIONS`, and `AGENT_RESEARCH_MAX_BUDGET_USD`.
+
+With the same local test database ready, run the Phase 3 rail demo.
+
+```powershell
+uv run --offline --locked python -m scripts.run_research_offline --case rail-notice
+```
+
+Use `--format json` for machine-readable output. The demo saves and reads back report version 1, then removes its temporary test tables. The real page parser (Trafilatura) needs a local install. The demo uses a fixed HTML fixture and a small test reader.
 
 ## Target architecture
 
@@ -65,4 +75,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-Phase 3 connects the research steps to the data formats and storage. Write its detailed design under `implementations/03-pipeline/` before changing application code.
+Phase 4 adds evidence scoring, follow-up queries, and checks for conflicting claims. Write its detailed design under `implementations/04-quality/` before changing application code.

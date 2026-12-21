@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from pydantic import ValidationError
+import httpx
+from pydantic import SecretStr, ValidationError
 
 from agent_research.research.schemas import SearchResult
 
@@ -55,3 +56,35 @@ class TavilySearchProvider:
             except ValidationError:
                 continue
         return list(results.values())
+
+
+class ConfiguredTavilyProvider:
+    def __init__(self, api_key: SecretStr, max_results: int, transport: httpx.BaseTransport | None):
+        self._api_key = api_key
+        self._max_results = max_results
+        self._transport = transport
+
+    def search(self, query: str) -> list[SearchResult]:
+        return self.search_with_timeout(query, timeout_seconds=15)
+
+    def search_with_timeout(self, query: str, *, timeout_seconds: float) -> list[SearchResult]:
+        def fetch(clean: str) -> object:
+            with httpx.Client(transport=self._transport, timeout=min(15, timeout_seconds), trust_env=False) as client:
+                reply = client.post(
+                    "https://api.tavily.com/search",
+                    headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
+                    json={"query": clean, "max_results": self._max_results, "include_answer": False},
+                )
+                reply.raise_for_status()
+                return reply.json()
+
+        return TavilySearchProvider(fetch).search(query)
+
+
+def create_tavily_provider(*, api_key: SecretStr, max_results: int = 5,
+                           transport: httpx.BaseTransport | None = None) -> ConfiguredTavilyProvider:
+    if transport is None and not api_key.get_secret_value():
+        raise ValueError("Tavily credentials are required for live use")
+    if not 1 <= max_results <= 10:
+        raise ValueError("Search result count must be between 1 and 10")
+    return ConfiguredTavilyProvider(api_key, max_results, transport)

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 
 import httpx
 import pytest
@@ -58,3 +59,12 @@ def test_extractor_stops_oversized_page_before_parsing():
                               read_text=lambda _: pytest.fail("Parsed oversized page"))
     with pytest.raises(ExtractionFailure, match="page_too_large"):
         extractor.extract(result())
+
+
+def test_trafilatura_reads_rail_fixture_when_installed():
+    pytest.importorskip("trafilatura", reason="Trafilatura must be available locally")
+    from agent_research.tools.extraction.reader import read_article
+
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "research" / "rail_notice.html"
+    article = read_article(fixture.read_text(encoding="utf-8"))
+    assert article and "Service stopped on May 3." in article

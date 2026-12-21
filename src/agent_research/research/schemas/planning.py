@@ -38,6 +38,8 @@ class ResearchRequest(ResearchData):
 class SubQuestion(ResearchData):
     id: NonBlank
     question: NonBlank
+    priority: Literal["low", "normal", "high"] | None = None
+    expected_coverage: NonBlank | None = None
 
 
 class PlannedQuery(ResearchData):
