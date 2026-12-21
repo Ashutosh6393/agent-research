@@ -4,6 +4,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from langgraph.graph import MessagesState, StateGraph
 from pydantic import BaseModel, Field
 
+from src.utils.limits import BudgetState, Usage
 from src.utils.objects import Analyst
 
 
@@ -12,6 +13,11 @@ class GenerateAnalystsState(TypedDict):
     max_analysts: int  # Number of analysts
     human_analyst_feedback: NotRequired[str | None]  # Human feedback
     analysts: NotRequired[list[Analyst]]  # Analyst asking questions
+    budget: NotRequired[BudgetState]
+    review_remaining: NotRequired[float]
+    revision_count: NotRequired[int]
+    stop_reason: NotRequired[str]
+    status: NotRequired[str]
 
 
 class InterviewState(MessagesState):
@@ -22,22 +28,24 @@ class InterviewState(MessagesState):
     sections: list  # Final key we duplicate in outer state for Send() API
     search_history: NotRequired[list[str]]
     stop_reason: NotRequired[str]
+    budget: NotRequired[BudgetState]
+    turn_count: NotRequired[int]
 
 
 class SearchQuery(BaseModel):
     search_query: str = Field(description="Search query for retrieval.")
 
 
-class ResearchGraphState(TypedDict):
-    topic: str  # Research topic
-    max_analysts: int  # Number of analysts
-    human_analyst_feedback: NotRequired[str | None]  # Human feedback
-    analysts: list[Analyst]  # Analyst asking questions
+class ResearchGraphState(GenerateAnalystsState):
     sections: Annotated[list, operator.add]  # Send() API key
     introduction: str  # Introduction for the final report
     content: str  # Content for the final report
     conclusion: str  # Conclusion for the final report
     final_report: str  # Final report
+    branch_results: Annotated[list, operator.add]
+    interview_plans: NotRequired[list]
+    run_usage: NotRequired[Usage]
+    skipped_reason: NotRequired[str]
 
 
 def state_graph(schema: type[Any]) -> StateGraph:

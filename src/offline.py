@@ -8,12 +8,14 @@ from uuid import uuid4
 from langchain.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 from langsmith import tracing_context
 
 from src.deep_agent import build_research_graph
 from src.offline_cases import CASES, OfflineCase
 from src.offline_quality import check_brief
+from src.utils.limits import RunLimits
 from src.utils.objects import Analyst, Perspectives
 from src.utils.states import SearchQuery
 
@@ -35,8 +37,9 @@ class _FixedReply:
 
 
 class _OfflineModel:
-    def __init__(self, case):
+    def __init__(self, case, on_report):
         self.case = case
+        self.on_report = on_report
 
     def with_structured_output(self, schema):
         if schema is Perspectives:
@@ -52,6 +55,8 @@ class _OfflineModel:
         instructions = messages[0].content
         request = messages[-1].content
         if instructions.startswith("You are an analyst tasked"):
+            if self.case.expected_stop == "repeated_search":
+                return AIMessage(content="What does the notice say?")
             return AIMessage(content="What can the evidence verify? Thank you so much for your help!")
         if instructions.startswith("You are an expert being interviewed"):
             return AIMessage(content="I reviewed the supplied source excerpts.")
@@ -60,6 +65,7 @@ class _OfflineModel:
                 raise ValueError("Missing search results for the offline case")
             return AIMessage(content=self.case.brief_body)
         if request == "Write a report based upon these memos.":
+            self.on_report()
             # Use the memo passed through the graph instead of replacing the final report.
             _, _, memo = instructions.partition("Here are the memos from your analysts to build your report from:")
             if not memo.strip():
@@ -94,7 +100,7 @@ def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, 
     run_id = uuid4().hex
     start = clock()
 
-    def emit(event, step, outcome, *, error_label=None):
+    def emit(event, step, outcome, *, error_label=None, usage=None):
         record = {
             "run_id": run_id,
             "step": step,
@@ -104,18 +110,29 @@ def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, 
         }
         if error_label is not None:
             record["error_label"] = error_label
+        if usage is not None:
+            record["usage"] = usage
         print(json.dumps(record), file=event_output, flush=True)
 
     emit("start", "research", "running")
     error_label = "run_failed"
+    limits = RunLimits()
+    work_time = 0.0
+
+    def on_report():
+        nonlocal work_time
+        if case.expected_stop == "deadline":
+            work_time = limits.active_seconds + 1
+
     try:
         with tracing_context(enabled=False):
             # Only our analyst type is needed in this temporary checkpoint.
             serde = JsonPlusSerializer(allowed_msgpack_modules=[(Analyst.__module__, Analyst.__name__)])
             graph = build_research_graph(
-                model=_OfflineModel(case), search=_OfflineSearch(case, search),
+                model=_OfflineModel(case, on_report), search=_OfflineSearch(case, search),
+                limits=limits, clock=(lambda: work_time) if case.expected_stop == "deadline" else monotonic,
             ).compile(checkpointer=InMemorySaver(serde=serde))
-            config = {"configurable": {"thread_id": run_id}}
+            config = {"configurable": {"thread_id": run_id}, "recursion_limit": 64}
             paused = graph.invoke({"topic": case.topic, "max_analysts": 1}, config)
             interrupts = paused.get("__interrupt__", ())
             if len(interrupts) != 1 or not interrupts[0].value.get("analysts"):
@@ -126,16 +143,25 @@ def run_offline_case(case: str | OfflineCase, *, event_output, clock=monotonic, 
             if result.get("__interrupt__") or not result.get("final_report"):
                 raise OfflineRunError("report_missing")
             report = result["final_report"]
-            if check_brief(case.name, report):
+            stop_reason = result.get("stop_reason")
+            if stop_reason != case.expected_stop:
+                raise OfflineRunError(stop_reason or "expected_stop_missing")
+            if case.expected_stop:
+                if result.get("status") != "partial" or any(source["url"] not in report for source in case.sources):
+                    raise OfflineRunError("brief_checks_failed")
+            elif check_brief(case.name, report):
                 raise OfflineRunError("brief_checks_failed")
     except OfflineRunError as error:
         error_label = str(error)
     except _SearchFailed:
         error_label = "search_failed"
+    except GraphRecursionError:
+        error_label = "graph_step_limit"
     except Exception:
         pass
     else:
-        emit("finish", "research", "completed")
+        emit("finish", "research", "partial" if case.expected_stop else "completed",
+             error_label=case.expected_stop, usage=result.get("run_usage"))
         return report
 
     emit("failure", "research", "failed", error_label=error_label)

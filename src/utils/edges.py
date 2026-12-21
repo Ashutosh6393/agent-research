@@ -1,16 +1,17 @@
 from typing import Literal
 
-from langchain.messages import AIMessage, HumanMessage
-from langgraph.graph import END
-from langgraph.types import Send
+from langchain.messages import AIMessage
 
-from src.utils.states import GenerateAnalystsState, InterviewState, ResearchGraphState
+from src.utils.states import GenerateAnalystsState, InterviewState
 
 # edges
 def should_continue(
     state: GenerateAnalystsState,
 ) -> Literal["create_analysts", "dummy"]:
     """Return the next node to execute"""
+
+    if state.get("stop_reason"):
+        return "dummy"
 
     # Check if human feedback
     human_analyst_feedback = state.get("human_analyst_feedback", None)
@@ -24,11 +25,9 @@ def should_continue(
     return "dummy"
 
 
-def after_search(state: InterviewState):
-    return "save_interview" if state.get("stop_reason") else "answer_question"
-
-
 def route_messages(state: InterviewState, name: str = "expert"):
+    if state.get("stop_reason"):
+        return "save_interview"
     """Route between question and answer"""
 
     # Get messages
@@ -41,7 +40,7 @@ def route_messages(state: InterviewState, name: str = "expert"):
     )
 
     # End if expert has answered more than the max turns
-    if num_responses >= max_num_turns:
+    if state.get("turn_count", num_responses) >= max_num_turns:
         return "save_interview"
 
     # This router is run after each question - answer pair
@@ -51,31 +50,3 @@ def route_messages(state: InterviewState, name: str = "expert"):
     if "Thank you so much for your help" in last_question.content:
         return "save_interview"
     return "ask_question"
-
-
-def initiate_all_interviews(state: ResearchGraphState):
-    """This is the "map" step where we run each interview sub-graph using Send API"""
-
-    # Check if human feedback
-    human_analyst_feedback = state.get("human_analyst_feedback")
-    if human_analyst_feedback:
-        # Return to create_analysts
-        return "create_analysts"
-
-    # Otherwise kick off interviews in parallel via Send() API
-    else:
-        topic = state["topic"]
-        return [
-            Send(
-                "conduct_interview",
-                {
-                    "analyst": analyst,
-                    "messages": [
-                        HumanMessage(
-                            content=f"So you said you were writing an article on {topic}?"
-                        )
-                    ],
-                },
-            )
-            for analyst in state["analysts"]
-        ]

@@ -1,6 +1,6 @@
 """Fictional research cases used by the offline demo."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -10,6 +10,7 @@ class OfflineCase:
     sources: tuple[dict[str, str], ...]
     brief_body: str
     filming_note: str
+    expected_stop: str | None = None
 
 
 CASES = {
@@ -69,3 +70,8 @@ CASES = {
         filming_note="The brief could not verify whether the station had a rooftop garden.",
     ),
 }
+
+CASES.update({
+    "repeated-search": replace(CASES["train-pause"], name="repeated-search", expected_stop="repeated_search"),
+    "deadline": replace(CASES["train-pause"], name="deadline", expected_stop="deadline"),
+})

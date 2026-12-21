@@ -53,8 +53,7 @@ a. Title (## header)
 b. Summary (### header)
 c. Sources (### header)
 
-4. Make your title engaging based upon the focus area of the analyst: 
-{focus}
+4. Make your title engaging based upon the focus area of the analyst: {focus}
 
 5. For the summary section:
 - Set up summary with general background / context related to the focus area of the analyst
