@@ -7,6 +7,7 @@ from langchain_core.messages import get_buffer_string
 from langchain_tavily import TavilySearch
 from langgraph.types import interrupt
 
+from src.utils.evidence import clean_query, collect_sources
 from src.utils.limits import LimitReached
 from src.utils.model import llm
 from src.utils.objects import Analyst, Perspectives
@@ -225,37 +226,32 @@ def search_web(state: InterviewState, *, model=None, search=None, budget=None):
                     budget=budget, schema=SearchQuery),
     )
 
+    query = clean_query(search_query.search_query)
+    if query is None:
+        return {"stop_reason": "invalid_query", "search_status": "invalid_query"}
+
     search_history = state.get("search_history", [])
-    query_key = " ".join(search_query.search_query.casefold().split())
+    query_key = " ".join(query.casefold().split())
     if query_key in search_history:
         return {"stop_reason": "repeated_search"}
 
     search_history = [*search_history, query_key]
 
     def invoke():
-        return (tavily_search() if search is None else search).invoke({"query": search_query.search_query})
+        return (tavily_search() if search is None else search).invoke({"query": query})
 
     try:
         data = invoke() if budget is None else budget.search_call(invoke)
     except LimitReached as error:
-        return {"stop_reason": str(error), "search_history": search_history}
+        return {"stop_reason": str(error), "search_status": str(error), "search_history": search_history}
     search_docs = data.get("results") if isinstance(data, dict) else data
     if not isinstance(search_docs, list):
-        return {"stop_reason": "search_failed", "search_history": search_history}
+        return {"stop_reason": "search_failed", "search_status": "search_failed", "search_history": search_history}
 
-    documents = []
-    for row in search_docs:
-        if not isinstance(row, dict):
-            continue
-        url, content = row.get("url"), row.get("content")
-        if not isinstance(url, str) or not url.strip():
-            continue
-        if not isinstance(content, str) or not content.strip():
-            continue
-        documents.append(f'<Document href="{url}"/>\n{content}\n</Document>')
-    formatted_search_docs = "\n\n---\n\n".join(documents)
-
-    return {"context": [formatted_search_docs], "search_history": search_history}
+    sources, documents, skipped = collect_sources(search_docs, state.get("sources", []), state.get("branch_id", 0))
+    status = "no_results" if not search_docs else "no_usable_sources" if skipped == len(search_docs) else "ok"
+    return {"context": documents, "sources": sources, "search_history": search_history,
+            "search_status": status, "skipped_rows": state.get("skipped_rows", 0) + skipped}
 
 
 def search_web2(state: InterviewState, *, model=None, search=None):

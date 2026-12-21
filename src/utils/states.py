@@ -5,6 +5,7 @@ from langgraph.graph import MessagesState, StateGraph
 from pydantic import BaseModel, Field
 
 from src.utils.limits import BudgetState, Usage
+from src.utils.evidence import Source
 from src.utils.objects import Analyst
 
 
@@ -27,6 +28,10 @@ class InterviewState(MessagesState):
     interview: str  # Interview transcript
     sections: list  # Final key we duplicate in outer state for Send() API
     search_history: NotRequired[list[str]]
+    search_status: NotRequired[str]
+    skipped_rows: NotRequired[int]
+    sources: NotRequired[list[Source]]
+    branch_id: NotRequired[int]
     stop_reason: NotRequired[str]
     budget: NotRequired[BudgetState]
     turn_count: NotRequired[int]

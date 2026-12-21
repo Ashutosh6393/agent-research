@@ -42,6 +42,7 @@ def prepare_interviews(state, *, limits):
     for index, analyst in enumerate(analysts[:count]):
         capacity = {key: amount // count + (index < amount % count) for key, amount in available.items()}
         plans.append({"branch_id": index, "input": {
+            "branch_id": index,
             "analyst": analyst,
             "messages": [HumanMessage(content=f"So you said you were writing an article on {state['topic']}?")],
             "budget": {"capacity": capacity, "used": empty_usage(), "deadline": budget["deadline"]},
