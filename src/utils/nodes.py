@@ -31,6 +31,9 @@ def create_analysts(state: GenerateAnalystsState):
     """Create analysts"""
 
     topic = state["topic"]
+    if isinstance(topic, str) and not topic.strip():
+        raise ValueError("topic must not be blank")
+
     max_analysts = state["max_analysts"]
     human_analyst_feedback = state.get("human_analyst_feedback", "")
 
