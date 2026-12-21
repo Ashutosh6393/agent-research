@@ -24,6 +24,10 @@ def should_continue(
     return "dummy"
 
 
+def after_search(state: InterviewState):
+    return "save_interview" if state.get("stop_reason") else "answer_question"
+
+
 def route_messages(state: InterviewState, name: str = "expert"):
     """Route between question and answer"""
 

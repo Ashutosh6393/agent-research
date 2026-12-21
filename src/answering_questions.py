@@ -2,7 +2,7 @@ from functools import partial
 
 from langgraph.graph import END, START
 
-from src.utils.edges import route_messages
+from src.utils.edges import after_search, route_messages
 from src.utils.nodes import (
     generate_answer,
     generate_question,
@@ -22,7 +22,7 @@ def build_interview_graph(*, model=None, search=None):
 
     builder.add_edge(START, "ask_question")
     builder.add_edge("ask_question", "search_web")
-    builder.add_edge("search_web", "answer_question")
+    builder.add_conditional_edges("search_web", after_search, ["answer_question", "save_interview"])
     builder.add_conditional_edges("answer_question", route_messages, ["ask_question", "save_interview"])
     builder.add_edge("save_interview", "write_section")
     builder.add_edge("write_section", END)

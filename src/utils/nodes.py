@@ -200,6 +200,11 @@ def search_web(state: InterviewState, *, model=None, search=None):
         ),
     )
 
+    search_history = state.get("search_history", [])
+    query_key = " ".join(search_query.search_query.casefold().split())
+    if query_key in search_history:
+        return {"stop_reason": "repeated_search"}
+
     # Search
     data = (tavily_search() if search is None else search).invoke({"query": search_query.search_query})
     search_docs = data.get("results", data)
@@ -212,7 +217,7 @@ def search_web(state: InterviewState, *, model=None, search=None):
         ]
     )
 
-    return {"context": [formatted_search_docs]}
+    return {"context": [formatted_search_docs], "search_history": [*search_history, query_key]}
 
 
 def search_web2(state: InterviewState, *, model=None, search=None):

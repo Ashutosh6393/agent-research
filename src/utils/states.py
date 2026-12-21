@@ -20,6 +20,8 @@ class InterviewState(MessagesState):
     analyst: Analyst  # Analyst asking questions
     interview: str  # Interview transcript
     sections: list  # Final key we duplicate in outer state for Send() API
+    search_history: NotRequired[list[str]]
+    stop_reason: NotRequired[str]
 
 
 class SearchQuery(BaseModel):
