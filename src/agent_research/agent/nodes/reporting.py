@@ -3,6 +3,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from agent_research.guardrails.text import PAGE_INSTRUCTION
 from agent_research.research.schemas import Evidence, ResearchClaim, ResearchReport
 from agent_research.research.schemas.common import ResearchData
 
@@ -27,13 +28,19 @@ def verify_draft(title: str, questions: dict[str, str], evidence: list[Evidence]
                 issues.append("invalid_citation")
                 limitations.append("A finding was removed because its citation was unavailable.")
             continue
-        safe_notes = [note for note in finding.limitations if not MODEL_LINK.search(note)]
+        link_free_notes = [note for note in finding.limitations if not MODEL_LINK.search(note)]
         unsafe_statement = MODEL_LINK.search(finding.statement)
-        if unsafe_statement or len(safe_notes) != len(finding.limitations):
+        if unsafe_statement or len(link_free_notes) != len(finding.limitations):
             if "model_written_link" not in issues:
                 issues.append("model_written_link")
                 limitations.append("A link supplied by the model was removed.")
-        if unsafe_statement:
+        safe_notes = [note for note in link_free_notes if not PAGE_INSTRUCTION.search(note)]
+        instruction_statement = PAGE_INSTRUCTION.search(finding.statement)
+        if instruction_statement or len(safe_notes) != len(link_free_notes):
+            if "page_instruction_removed" not in issues:
+                issues.append("page_instruction_removed")
+                limitations.append("An instruction from source text was removed.")
+        if unsafe_statement or instruction_statement:
             continue
         findings.append(finding.model_copy(update={"limitations": safe_notes}))
         for key in finding.evidence_ids:

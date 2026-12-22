@@ -18,11 +18,13 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
 from agent_research.db.session import create_session_factory
+from agent_research.guardrails.text import markdown_text
 from agent_research.llm.openai import OpenAIModelProvider
 from agent_research.research.schemas import ModelUsage, ResearchPlan, ResearchRequest
 from agent_research.research.services import ResearchStore
 from agent_research.research.services.run import run_research
 from agent_research.tools.extraction.reader import PageExtractor
+from agent_research.tools.search.normalize import clean_url
 from agent_research.tools.search.tavily import create_tavily_provider
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -156,30 +158,35 @@ def run_demo(store: ResearchStore, owner: UUID, job: UUID, *, case: str = "rail-
     report = store.read_report(owner, job, result.report.version)
     request = store.get_job(owner, job).request
     sources = {source.source_id: source for source in store.list_sources(owner, job)}
+    source_links = {key: clean_url(str(sources[key].canonical_url)) for key in report.data.sources}
     if request and request.output_format == "json":
         return json.dumps({"report": report.model_dump(mode="json"),
                            "sources": [sources[key].model_dump(mode="json", exclude={"extracted_content"})
-                                       for key in report.data.sources]}, indent=2)
+                                       for key in report.data.sources if source_links[key] is not None]}, indent=2)
     data = report.data
-    lines = [f"# {data.title}", "", data.executive_summary, "", "## Method", "", data.methodology,
+    lines = [f"# {markdown_text(data.title)}", "", markdown_text(data.executive_summary),
+             "", "## Method", "", markdown_text(data.methodology),
              "", "## Findings", ""]
     evidence_ids = {item.evidence_id: item.source_id for item in store.list_evidence(owner, job)}
     source_order = {key: index for index, key in enumerate(data.sources, start=1)}
     for finding in data.key_findings:
         refs = sorted({source_order[evidence_ids[key]] for key in finding.evidence_ids})
         citations = " ".join(f"[{ref}]" for ref in refs)
-        lines.append(f"- {finding.statement} {citations}")
-        lines.extend(f"  - {note}" for note in finding.limitations)
+        lines.append(f"- {markdown_text(finding.statement)} {citations}")
+        lines.extend(f"  - {markdown_text(note)}" for note in finding.limitations)
     if data.disagreements:
         lines.extend(["", "## Disagreements", ""])
         for conflict in data.disagreements:
             for side in conflict.viewpoints:
                 refs = sorted({source_order[evidence_ids[key]] for key in side.evidence_ids})
-                lines.append(f"- {side.statement} " + " ".join(f"[{ref}]" for ref in refs))
-    lines.extend(["", "## Limits", "", *(f"- {note}" for note in data.limitations), "", "## Sources", ""])
-    lines.extend(f"{index}. [{sources[key].title}]({sources[key].canonical_url})"
-                 for key, index in source_order.items())
-    lines.extend(["", "## Conclusion", "", data.conclusion, "", f"Saved report version {report.version}."])
+                lines.append(f"- {markdown_text(side.statement)} " + " ".join(f"[{ref}]" for ref in refs))
+    lines.extend(["", "## Limits", "", *(f"- {markdown_text(note)}" for note in data.limitations),
+                  "", "## Sources", ""])
+    for key, index in source_order.items():
+        title = markdown_text(sources[key].title)
+        link = source_links[key]
+        lines.append(f"{index}. [{title}](<{link}>)" if link else f"{index}. {title}")
+    lines.extend(["", "## Conclusion", "", markdown_text(data.conclusion), "", f"Saved report version {report.version}."])
     return "\n".join(lines)
 
 

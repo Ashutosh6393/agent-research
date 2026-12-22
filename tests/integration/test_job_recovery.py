@@ -289,8 +289,12 @@ def test_research_uses_portkey_settings_without_direct_model_credentials(owned_s
             return self
 
         def invoke(self, task):
+            import json
+
             if len(attempts) == 1:
                 raise ProviderFailure(FailureCode.QUOTA, operation="model", provider="openai")
+            if isinstance(task, list):
+                task = json.dumps({"instruction": task[0][1], **json.loads(task[1][1])})
             reply, _ = model.generate_structured(task, self.schema)
             return {"parsed": reply, "raw": None}
 

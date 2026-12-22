@@ -68,3 +68,13 @@ def test_trafilatura_reads_rail_fixture_when_installed():
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "research" / "rail_notice.html"
     article = read_article(fixture.read_text(encoding="utf-8"))
     assert article and "Service stopped on May 3." in article
+
+
+def test_fetch_gate_denies_a_mixed_destination_before_transport():
+    from agent_research.tools.extraction.reader import ExtractionFailure, PageExtractor
+
+    extractor = PageExtractor(resolver=lambda _: ["93.184.216.34", "127.0.0.1"],
+                              transport=httpx.MockTransport(lambda _: pytest.fail("Denied page was fetched")),
+                              read_text=lambda _: pytest.fail("Denied page was parsed"))
+    with pytest.raises(ExtractionFailure, match="blocked_destination"):
+        extractor.extract(result())

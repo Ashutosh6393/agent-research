@@ -5,6 +5,7 @@ from typing import Any, Protocol
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, SecretStr
 
+from agent_research.guardrails.text import model_messages
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage
 
@@ -45,7 +46,9 @@ class ConfiguredOpenAIProvider:
         model = self._factory(model=self.model_id, api_key=self.api_key, timeout=timeout_seconds,
                               max_retries=0, max_tokens=output_tokens, **endpoint)
         try:
-            result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(task)
+            result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(
+                model_messages(task),
+            )
         except APITimeoutError:
             raise ProviderFailure(FailureCode.TIMEOUT, operation="model", provider=self._provider) from None
         except APIConnectionError:

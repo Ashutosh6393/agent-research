@@ -14,6 +14,8 @@ Phase 4 adds evidence checks and follow-up searches. It can save both sides of a
 
 Phase 5 adds retries, backup routing, and worker recovery. PostgreSQL holds queued jobs and saved LangGraph progress. A new worker can resume the same job after the old worker stops.
 
+Phase 6 adds request size limits, job ownership checks, and limits on which tools can run. A saved report can cite only evidence from its own run.
+
 ## Model gateway
 
 Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
@@ -31,6 +33,8 @@ uv run --locked uvicorn agent_research.main:create_app --factory --no-access-log
 ```
 
 On localhost port `8000`, `/health/live` checks whether the app can respond. `/health/ready` checks PostgreSQL and the migration version. It returns `503` when the database is unavailable or behind. The sample credentials above are for local development.
+
+Research routes use `/api/v1/research`. They reject requests until the app gets a trusted caller check. Submissions also require a rate limiter and an `Idempotency-Key` header (a key reused when retrying the same submission). The app accepts a Redis client evaluator for shared limits. Live authentication is still a separate setup step.
 
 Run the test suite with the installed packages.
 
@@ -103,4 +107,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-Phase 6 adds stronger safety checks for inputs, retrieved pages, and reports. See `implementations/05-reliability/` for the Phase 5 design and offline results.
+See `implementations/06-security/` for the offline Phase 6 checks. DeepTeam testing needs that package available locally.

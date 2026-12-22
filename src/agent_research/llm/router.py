@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from agent_research.guardrails.text import repair_task
 from agent_research.reliability.breaker import Breaker, ProviderBreaker
 from agent_research.reliability.budget import ModelBudget
 from agent_research.reliability.errors import TRANSIENT, FailureCode, ProviderFailure
@@ -114,7 +115,7 @@ class ModelRouter:
             if route is self.backup or count == 3:
                 raise failure
             if failure.code == FailureCode.INVALID_REPLY and kind == "attempt":
-                task = initial_task + "\nReturn a corrected reply that follows the supplied schema."
+                task = repair_task(initial_task)
                 kind = "repair"
                 continue
             if (failure.code in TRANSIENT and kind == "attempt"

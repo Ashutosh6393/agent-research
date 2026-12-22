@@ -2,6 +2,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 from agent_research.agent.state import ResearchState, RunLimits, SearchHit
+from agent_research.guardrails.tools import ToolDenied, authorize_page, authorize_tool
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.reliability.retry import RetryPolicy
 from agent_research.research.interfaces import ContentExtractor, SearchProvider
@@ -33,6 +34,7 @@ class Retrieval:
         self.rounds = 0
         self.successful_searches = 0
         self.tried: set[str] = set()
+        self.approved_pages: set[str] = set()
         self.content_by_url: dict[str, str] = {}
         self.source_by_content: dict[str, Source] = {}
         self.evidence_by_content: dict[str, list[Evidence]] = {}
@@ -43,6 +45,7 @@ class Retrieval:
             "search_count": self.search_count, "extraction_count": self.extraction_count,
             "rounds": self.rounds, "successful_searches": self.successful_searches, "retry_count": self.retry_count,
             "tried": sorted(self.tried), "content_by_url": self.content_by_url,
+            "approved_pages": sorted(self.approved_pages),
             "sources": {key: str(source.source_id) for key, source in self.source_by_content.items()},
             "evidence": {key: [item.model_dump(mode="json") for item in items]
                          for key, items in self.evidence_by_content.items()},
@@ -56,6 +59,7 @@ class Retrieval:
         self.successful_searches = state["successful_searches"]
         self.retry_count = state["retry_count"]
         self.tried = set(state["tried"])
+        self.approved_pages = set(state.get("approved_pages", []))
         self.content_by_url = dict(state["content_by_url"])
         source_ids = state["sources"]
         if source_ids:
@@ -112,6 +116,7 @@ class Retrieval:
                     issues.append("blocked_destination")
                     continue
                 usable.append(result)
+                self.approved_pages.add(url)
                 hit = hits.setdefault(url, {"result": result.model_dump(mode="json"), "subquestion_ids": []})
                 hit["subquestion_ids"] = sorted(set(hit["subquestion_ids"]).union(questions))
             for question in questions:
@@ -128,6 +133,7 @@ class Retrieval:
         return {"hits": list(hits.values()), "issues": issues}
 
     def _search(self, query: str) -> list[SearchResult]:
+        authorize_tool("search")
         before = self.search_count
 
         def send() -> list[SearchResult]:
@@ -164,6 +170,11 @@ class Retrieval:
         changes: dict[str, set[str]] = {}
         for hit in state["hits"]:
             result = SearchResult.model_validate(hit["result"])
+            try:
+                authorize_page(result, self.approved_pages)
+            except ToolDenied as error:
+                issues.append(str(error))
+                continue
             url = clean_url(str(result.url))
             if url is None:
                 continue
