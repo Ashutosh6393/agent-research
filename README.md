@@ -20,6 +20,8 @@ Phase 7 adds local traces (timed records) and metrics (counts and measurements).
 
 Phase 8 scores research reports for citation support, coverage, source quality, and completeness. PostgreSQL can save scores for an exact report version and its cost.
 
+Phase 9 adds separate Docker targets for the API and worker. It includes local release checks and a test stack with fixed providers. See the [operations guide](docs/operations.md).
+
 ## Model gateway
 
 Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
@@ -134,4 +136,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-See `implementations/08-evaluation/` for the test results and saved score details. DeepEval, Langfuse, and DeepTeam still need local packages for their library checks.
+See `implementations/09-deployment/` for local release results. DeepEval, Langfuse, and DeepTeam still need local packages for their library checks.

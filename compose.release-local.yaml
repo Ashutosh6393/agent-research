@@ -1,0 +1,61 @@
+x-release-fixture: &release-fixture
+  environment:
+    AGENT_RESEARCH_ENVIRONMENT: test
+    AGENT_RESEARCH_DATABASE_URL: postgresql+psycopg://agent_research:local_release_only@postgres/agent_research_test
+  volumes:
+    - ./scripts:/app/scripts:ro
+    - ./tests/fixtures:/app/tests/fixtures:ro
+  pull_policy: never
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    pull_policy: never
+    environment:
+      POSTGRES_USER: agent_research
+      POSTGRES_PASSWORD: local_release_only
+      POSTGRES_DB: agent_research_test
+    volumes:
+      - release-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "agent_research", "-d", "agent_research_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7.4-alpine
+    pull_policy: never
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  migrate:
+    <<: *release-fixture
+    image: agent-research-api:local
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+  api:
+    <<: *release-fixture
+    image: agent-research-api:local
+    command: ["python", "-m", "uvicorn", "scripts.release_fixture:create_fixture_app", "--factory", "--host", "0.0.0.0", "--no-access-log"]
+    ports:
+      - "127.0.0.1::8000"
+    cpus: 1
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+  worker:
+    <<: *release-fixture
+    image: agent-research-worker:local
+    cpus: 1
+    mem_limit: 1g
+    stop_grace_period: 190s
+    command: ["python", "-m", "scripts.release_fixture", "pause"]
+volumes:
+  release-data:
+networks:
+  default:
+    internal: true
