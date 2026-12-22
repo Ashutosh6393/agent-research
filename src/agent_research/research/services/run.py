@@ -14,7 +14,9 @@ from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, WorkflowStop
+from agent_research.llm.portkey import create_portkey_router
 from agent_research.llm.router import ModelRouter, RouteEvent
+from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.reliability.budget import RunBudget
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
@@ -189,8 +191,8 @@ def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls,
     )
 
 
-def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, model: StructuredModelProvider,
-                 search: SearchProvider, extractor: ContentExtractor, limits: RunLimits | None = None,
+def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: SearchProvider,
+                 extractor: ContentExtractor, model: StructuredModelProvider | None = None, limits: RunLimits | None = None,
                  clock: Callable[[], float] = monotonic,
                  quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None) -> RunResult:
     job = store.get_job(owner_id, job_id)
@@ -198,6 +200,12 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, model: S
         raise RunNotAvailable("job_not_available")
     request = ResearchRequest.model_validate(job.request)
     settings = store.settings
+    if model is None:
+        if router is None:
+            if settings is None:
+                raise ValueError("Pass a model or configure the Portkey gateway")
+            router = create_portkey_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+        model = router.primary.client
     if settings is not None:
         request = ResearchRequest.model_validate(request, context={
             "max_query_length": settings.max_query_length, "max_iterations": settings.max_iterations,

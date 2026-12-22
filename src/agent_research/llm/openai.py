@@ -24,11 +24,14 @@ class OpenAIModelProvider:
 
 class ConfiguredOpenAIProvider:
     def __init__(self, model_id: str, api_key: SecretStr, model_factory: Callable[..., Any],
-                 estimate_cost: Callable[[str, int], Decimal | None] | None):
+                 estimate_cost: Callable[[str, int], Decimal | None] | None, *,
+                 base_url: str | None = None, provider: str = "openai"):
         self.model_id = model_id
         self.api_key = api_key
         self._factory = model_factory
         self._estimate = estimate_cost
+        self._base_url = base_url
+        self._provider = provider
 
     def estimate_cost(self, task: str, output_tokens: int) -> Decimal | None:
         return self._estimate(task, output_tokens) if self._estimate else None
@@ -38,24 +41,25 @@ class ConfiguredOpenAIProvider:
 
     def generate_limited[Reply: BaseModel](self, task: str, schema: type[Reply], *,
                                             timeout_seconds: float, output_tokens: int) -> tuple[Reply, ModelUsage]:
+        endpoint = {"base_url": self._base_url} if self._base_url is not None else {}
         model = self._factory(model=self.model_id, api_key=self.api_key, timeout=timeout_seconds,
-                              max_retries=0, max_tokens=output_tokens)
+                              max_retries=0, max_tokens=output_tokens, **endpoint)
         try:
             result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(task)
         except APITimeoutError:
-            raise ProviderFailure(FailureCode.TIMEOUT, operation="model", provider="openai") from None
+            raise ProviderFailure(FailureCode.TIMEOUT, operation="model", provider=self._provider) from None
         except APIConnectionError:
-            raise ProviderFailure(FailureCode.TEMPORARY, operation="model", provider="openai") from None
+            raise ProviderFailure(FailureCode.TEMPORARY, operation="model", provider=self._provider) from None
         except APIStatusError as error:
-            raise _status_failure(error) from None
+            raise _status_failure(error, self._provider) from None
         raw = result.get("raw")
         if (getattr(raw, "additional_kwargs", None) or {}).get("refusal"):
-            raise ProviderFailure(FailureCode.REFUSAL, operation="model", provider="openai")
+            raise ProviderFailure(FailureCode.REFUSAL, operation="model", provider=self._provider)
         if result.get("parsing_error") is not None:
-            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="openai")
+            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider)
         reply = schema.model_validate(result.get("parsed"))
         raw_usage = getattr(raw, "usage_metadata", None) or {}
-        return reply, ModelUsage(provider="openai", model=self.model_id, attempt=1,
+        return reply, ModelUsage(provider=self._provider, model=self.model_id, attempt=1,
                                  input_tokens=raw_usage.get("input_tokens"),
                                  output_tokens=raw_usage.get("output_tokens"))
 
@@ -73,7 +77,7 @@ def create_openai_provider(*, model_id: str, api_key: SecretStr, model_factory: 
     return ConfiguredOpenAIProvider(model_id, api_key, model_factory, estimate_cost)
 
 
-def _status_failure(error: APIStatusError) -> ProviderFailure:
+def _status_failure(error: APIStatusError, provider: str) -> ProviderFailure:
     status = error.status_code
     if error.code in {"content_policy_violation", "safety_violations"}:
         code = FailureCode.REFUSAL
@@ -93,4 +97,4 @@ def _status_failure(error: APIStatusError) -> ProviderFailure:
         retry_after = float(error.response.headers["retry-after"])
     except (KeyError, ValueError):
         retry_after = None
-    return ProviderFailure(code, operation="model", provider="openai", retry_after=retry_after)
+    return ProviderFailure(code, operation="model", provider=provider, retry_after=retry_after)

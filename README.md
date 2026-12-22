@@ -14,6 +14,14 @@ Phase 4 adds evidence checks and follow-up searches. It can save both sides of a
 
 Phase 5 adds offline checks for retries, backup routing, and worker recovery. The worker tests use a fake queue. The real queue and durable LangGraph progress store are still pending.
 
+## Model gateway
+
+Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
+
+Add OpenAI and xAI in the Portkey Model Catalog. Copy each `@provider-slug/model` reference. Set the key, both references, and a safe maximum cost per call for each model in your local `.env`. Copy the setting names from [.env.example](.env.example). Use a Portkey key without default retries, backup routing, or caching. The app already manages retries and backups. [Portkey setup guide](https://portkey.ai/docs/aigw/integrations/libraries/langchain-python)
+
+The research service uses those settings when called without an explicit test model or router. The offline demos use fixed replies and need no keys.
+
 ```powershell
 uv sync --locked
 docker compose --env-file .env.example up -d --wait postgres
@@ -71,7 +79,7 @@ agent-research is a modular monolith (one codebase with clear parts). FastAPI ac
 | Area | Blueprint choice |
 |---|---|
 | Language and setup | Python 3.12+, uv, Pydantic v2, and Pydantic Settings |
-| Research | LangGraph and LangChain. OpenAI first, with a secondary provider behind an app interface |
+| Research | LangGraph and LangChain. Portkey sends requests to OpenAI first, with xAI as backup |
 | Retrieval | Tavily search, HTTPX for fetching, and Trafilatura for extracting page text |
 | Storage | PostgreSQL, SQLAlchemy 2.x, Alembic, and the LangGraph PostgreSQL checkpointer |
 | Job handling | Separate API and worker processes, a durable queue, and Redis for rate limits |
@@ -96,4 +104,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-The remaining Phase 5 work is to connect the approved backup provider, job queue, and PostgreSQL storage for LangGraph progress. See `implementations/05-reliability/` for the design and offline results.
+The remaining Phase 5 work is the job queue and PostgreSQL storage for LangGraph progress. See `implementations/05-reliability/` for the design and offline results.

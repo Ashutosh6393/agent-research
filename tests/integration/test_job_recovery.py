@@ -261,3 +261,44 @@ def test_completed_business_write_replays_without_creating_a_second_plan(owned_s
     assert second.commit_step(claim, "plan", write) == receipt
     with pytest.raises(RecordNotFound):
         store.read_plan(owner, job, 2)
+
+
+def test_research_uses_portkey_settings_without_direct_model_credentials(owned_store, monkeypatch):
+    from pydantic import SecretStr
+
+    from agent_research.config import Settings
+    from agent_research.reliability.errors import FailureCode, ProviderFailure
+    from agent_research.research.services.run import run_research
+    from test_pipeline_run import local_providers  # type: ignore[missing-import]
+
+    _, store, owner, job = owned_store
+    store.settings = Settings(_env_file=None, portkey_api_key=SecretStr("fixture-gateway-key"),
+                              portkey_openai_model="@openai-test/primary", portkey_xai_model="@xai-test/backup",
+                              portkey_openai_max_call_usd=Decimal("0.04"), portkey_xai_max_call_usd=Decimal("0.04"))
+    model, search, extractor = local_providers()
+    attempts = []
+
+    class Client:
+        def __init__(self, **options):
+            assert options["base_url"] == "https://aigw.portkey.ai/v1"
+            assert options["api_key"] == SecretStr("fixture-gateway-key")
+            attempts.append(options["model"])
+
+        def with_structured_output(self, schema, **options):
+            self.schema = schema
+            return self
+
+        def invoke(self, task):
+            if len(attempts) == 1:
+                raise ProviderFailure(FailureCode.QUOTA, operation="model", provider="openai")
+            reply, _ = model.generate_structured(task, self.schema)
+            return {"parsed": reply, "raw": None}
+
+    monkeypatch.setattr("langchain_openai.ChatOpenAI", Client)
+    result = run_research(owner, job, store=store, search=search, extractor=extractor)
+    assert result.outcome == "completed"
+    assert attempts == ["@openai-test/primary", "@xai-test/backup", "@openai-test/primary"]
+    usage = sorted(store.list_usage(owner, job), key=lambda item: item.attempt)
+    assert [(item.provider, item.model) for item in usage] == [
+        ("xai", "@xai-test/backup"), ("openai", "@openai-test/primary"),
+    ]

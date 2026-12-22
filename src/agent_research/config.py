@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     max_searches: int = Field(default=15, ge=1, le=15)
     max_pages: int = Field(default=30, ge=1, le=30)
     run_timeout_seconds: int = Field(default=180, ge=1, le=180)
+    portkey_api_key: SecretStr | None = None
+    portkey_openai_model: str | None = None
+    portkey_xai_model: str | None = None
+    portkey_openai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
+    portkey_xai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
 
     @field_validator("database_url")
     @classmethod
