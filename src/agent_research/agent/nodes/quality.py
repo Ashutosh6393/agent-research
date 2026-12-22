@@ -1,0 +1,121 @@
+from collections import Counter
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from agent_research.research.schemas import Evidence, ResearchClaim
+from agent_research.research.schemas.common import NonBlank, ResearchData
+from agent_research.research.schemas.planning import PlannedQuery
+
+from .reporting import ReportDraft
+
+
+class Assessment(ResearchData):
+    evidence_id: UUID
+    subquestion_id: NonBlank
+    relevance: Literal["unrelated", "background", "direct"]
+    credibility: Literal["firsthand", "secondhand", "unknown"]
+    origin: NonBlank | None = None
+
+
+class Coverage(ResearchData):
+    subquestion_id: str
+    status: Literal["covered", "missing", "disputed"]
+    evidence_ids: list[UUID]
+
+
+class QuotedEvidence(ResearchData):
+    evidence_id: UUID
+    quote: NonBlank
+
+
+class ConflictReview(ResearchData):
+    subquestion_id: NonBlank
+    viewpoints: Annotated[list[QuotedEvidence], Field(min_length=2, max_length=5)]
+
+
+class EvidenceReview(ResearchData):
+    assessments: list[Assessment]
+    conflicts: list[ConflictReview] = Field(default_factory=list)
+
+
+class FollowUp(ResearchData):
+    queries: list[PlannedQuery] = Field(max_length=30)
+
+
+class ClaimReview(ResearchData):
+    index: int = Field(ge=0, strict=True)
+    verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
+    citations: list[QuotedEvidence] = Field(default_factory=list)
+
+
+class ClaimReviews(ResearchData):
+    reviews: list[ClaimReview] = Field(max_length=25)
+
+
+def normalized(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def eligible_assessments(evidence: list[Evidence], assessments: list[Assessment]) -> list[Assessment]:
+    known = {item.evidence_id: item for item in evidence}
+    counts = Counter((row.evidence_id, row.subquestion_id) for row in assessments)
+    return [row for row in assessments if row.evidence_id in known
+            and row.subquestion_id in known[row.evidence_id].associated_subquestion_ids
+            and counts[row.evidence_id, row.subquestion_id] == 1]
+
+
+def measure_coverage(questions: list[str], evidence: list[Evidence], assessments: list[Assessment],
+                     *, disputed: set[str] | None = None) -> list[Coverage]:
+    evidence_by_id = {item.evidence_id: item for item in evidence}
+    rows = eligible_assessments(evidence, assessments)
+    result = []
+    for question in questions:
+        origins: set[str] = set()
+        texts: set[str] = set()
+        sources: set[UUID] = set()
+        eligible: list[UUID] = []
+        firsthand = False
+        for row in rows:
+            if row.subquestion_id != question or row.relevance != "direct" or row.origin is None:
+                continue
+            if row.credibility == "unknown":
+                continue
+            item = evidence_by_id[row.evidence_id]
+            firsthand |= row.credibility == "firsthand"
+            origin, excerpt = normalized(row.origin), normalized(item.content)
+            if origin in origins or excerpt in texts or item.source_id in sources:
+                continue
+            origins.add(origin)
+            texts.add(excerpt)
+            sources.add(item.source_id)
+            eligible.append(item.evidence_id)
+        status: Literal["covered", "missing", "disputed"] = "missing"
+        if disputed and question in disputed:
+            status = "disputed"
+        elif firsthand or len(eligible) >= 2:
+            status = "covered"
+        result.append(Coverage(subquestion_id=question, status=status, evidence_ids=eligible))
+    return result
+
+
+def find_quote(quote: QuotedEvidence, evidence: dict[UUID, Evidence]) -> bool:
+    item = evidence.get(quote.evidence_id)
+    return item is not None and normalized(quote.quote) in normalized(item.content)
+
+
+def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview]) -> list[ResearchClaim]:
+    known = {item.evidence_id: item for item in evidence}
+    counts = Counter(review.index for review in reviews)
+    by_index = {review.index: review for review in reviews if counts[review.index] == 1}
+    accepted = []
+    for index, claim in enumerate(draft.findings):
+        review = by_index.get(index)
+        if review is None or review.verdict != "supported":
+            continue
+        if {citation.evidence_id for citation in review.citations} != set(claim.evidence_ids):
+            continue
+        if all(find_quote(citation, known) for citation in review.citations):
+            accepted.append(claim)
+    return accepted

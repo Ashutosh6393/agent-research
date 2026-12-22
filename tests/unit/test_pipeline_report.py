@@ -44,3 +44,30 @@ def test_model_written_links_stay_out_of_published_findings():
     assert len(report.key_findings) == 1
     assert "invented.example" not in report.model_dump_json()
     assert issues == ["model_written_link"]
+
+
+def test_real_date_quote_does_not_support_claim_about_cause():
+    from agent_research.agent.nodes.quality import ClaimReview, filter_claims
+    from agent_research.agent.nodes.reporting import ReportDraft
+
+    evidence = Evidence(source_id=uuid4(), content="Service stopped on May 3.", associated_subquestion_ids=["cause"])
+    claim = ResearchClaim(statement="An electrical fault caused the closure.", evidence_ids=[evidence.evidence_id],
+                          confidence=0.9)
+    row = ClaimReview(index=0, verdict="unsupported")
+    assert filter_claims(ReportDraft(findings=[claim]), [evidence], [row]) == []
+
+
+def test_invalid_reviewer_reply_cannot_publish_a_claim():
+    from agent_research.agent.nodes.quality import ClaimReview, QuotedEvidence, filter_claims
+    from agent_research.agent.nodes.reporting import ReportDraft
+
+    evidence = Evidence(source_id=uuid4(), content="Service stopped on May 3.", associated_subquestion_ids=["date"])
+    claim = ResearchClaim(statement=evidence.content, evidence_ids=[evidence.evidence_id], confidence=0.9)
+    draft = ReportDraft(findings=[claim])
+    valid = ClaimReview(index=0, verdict="supported", citations=[
+        QuotedEvidence(evidence_id=evidence.evidence_id, quote=evidence.content)])
+    invalid = ClaimReview(index=0, verdict="supported", citations=[
+        QuotedEvidence(evidence_id=evidence.evidence_id, quote="May 4")])
+    assert filter_claims(draft, [evidence], [valid]) == [claim]
+    for rows in ([], [valid, valid], [invalid]):
+        assert filter_claims(draft, [evidence], rows) == []
