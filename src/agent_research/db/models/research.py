@@ -78,6 +78,7 @@ class EvidenceRow(JobChild, Snapshot, Base):
         Index("ix_evidence_job_source", "job_id", "source_id"),
     )
     source_id: Mapped[UUID]
+    execution_id: Mapped[UUID | None]
 
 
 class ReportRow(JobChild, Snapshot, Base):
@@ -88,6 +89,7 @@ class ReportRow(JobChild, Snapshot, Base):
     )
     version: Mapped[int]
     format_version: Mapped[int]
+    execution_id: Mapped[UUID | None]
 
 
 class CitationRow(Base):
@@ -102,6 +104,7 @@ class CitationRow(Base):
     report_id: Mapped[UUID] = mapped_column(primary_key=True)
     evidence_id: Mapped[UUID] = mapped_column(primary_key=True)
     job_id: Mapped[UUID]
+    execution_id: Mapped[UUID | None]
 
 
 class UsageRow(JobChild, Base):

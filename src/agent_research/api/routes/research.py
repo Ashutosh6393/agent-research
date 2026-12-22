@@ -1,0 +1,114 @@
+from collections.abc import Callable
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import ValidationError
+
+from agent_research.api.errors import error_response
+from agent_research.guardrails.rate_limit import SubmissionLimit
+from agent_research.reliability.journal import ExecutionJournal, SubmissionConflict
+from agent_research.research.repositories import JobNotFound
+from agent_research.research.schemas import ResearchRequest
+from agent_research.research.services.store import ResearchStore
+from agent_research.tools.search.normalize import clean_url
+
+router = APIRouter()
+Authenticate = Callable[[str], UUID | None]
+
+
+def _caller(request: Request) -> UUID:
+    header = request.headers.get("Authorization", "")
+    scheme, _, token = header.partition(" ")
+    authenticate: Authenticate | None = request.app.state.authenticate
+    if scheme.casefold() == "bearer" and token and len(token) <= 8192 and not any(char.isspace() for char in token):
+        owner = authenticate(token) if authenticate is not None else None
+        if isinstance(owner, UUID):
+            return owner
+    raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+
+
+def _store(request: Request) -> ResearchStore:
+    store = request.app.state.research_store
+    if store is None:
+        raise HTTPException(status_code=503)
+    return store
+
+
+Owner = Annotated[UUID, Depends(_caller)]
+Store = Annotated[ResearchStore, Depends(_store)]
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+def _job_view(job) -> dict:
+    return {"job_id": job.id, "research_id": job.id, "status": job.status,
+            "created_at": job.created_at, "updated_at": job.updated_at}
+
+
+@router.post("/research/jobs", status_code=202, include_in_schema=False)
+@router.post("/api/v1/research", status_code=202)
+def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, key: Key):
+    guard: SubmissionLimit | None = request.app.state.submission_limit
+    if guard is None:
+        return error_response(request, 503, "limit_unavailable", "Research submission is unavailable.")
+    try:
+        delay = guard.check(str(owner))
+    except Exception:
+        return error_response(request, 503, "limit_unavailable", "Research submission is unavailable.")
+    if delay is not None:
+        return error_response(request, 429, "submission_limit", "Wait before submitting another research job.",
+                              headers={"Retry-After": str(delay)})
+    try:
+        job = ExecutionJournal(store).submit(owner, key, data)
+        return _job_view(store.get_job(owner, job))
+    except JobNotFound:
+        raise HTTPException(status_code=404) from None
+    except SubmissionConflict:
+        return error_response(request, 409, "submission_key_conflict", "The submission key is already in use.")
+    except (ValidationError, ValueError):
+        return error_response(request, 422, "invalid_request", "The request did not pass validation.")
+
+
+@router.get("/research/jobs/{job_id}", include_in_schema=False)
+@router.get("/api/v1/research/{job_id}")
+def status(job_id: UUID, owner: Owner, store: Store):
+    try:
+        return _job_view(store.get_job(owner, job_id))
+    except JobNotFound:
+        raise HTTPException(status_code=404) from None
+
+
+@router.get("/research/jobs/{job_id}/report", include_in_schema=False)
+@router.get("/api/v1/research/{job_id}/report")
+def report(job_id: UUID, owner: Owner, store: Store):
+    try:
+        job = store.get_job(owner, job_id)
+        reports = store.list_reports(owner, job_id)
+        if not reports:
+            raise HTTPException(status_code=404)
+        current = reports[-1]
+        data = current.data
+        used_sources = set(data.sources)
+        cited = {key for finding in data.key_findings for key in finding.evidence_ids}
+        cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
+        return {
+            "report": current,
+            "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url"})
+                        for item in store.list_sources(owner, job_id)
+                        if item.source_id in used_sources and clean_url(str(item.canonical_url)) is not None],
+            "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
+                          for item in store.list_evidence(owner, job_id) if item.evidence_id in cited],
+            "execution_metadata": job.execution,
+        }
+    except JobNotFound:
+        raise HTTPException(status_code=404) from None
+
+
+@router.post("/research/jobs/{job_id}/cancel", status_code=202, include_in_schema=False)
+@router.post("/api/v1/research/{job_id}/cancel", status_code=202)
+def cancel(job_id: UUID, owner: Owner, store: Store):
+    try:
+        ExecutionJournal(store).cancel(owner, job_id)
+        return _job_view(store.get_job(owner, job_id))
+    except JobNotFound:
+        raise HTTPException(status_code=404) from None

@@ -10,11 +10,17 @@ from agent_research.api.errors import error_response
 from agent_research.api.middleware import configure_request_logging, identify_request
 
 from agent_research.api.routes.health import router as health_router
+from agent_research.api.routes.research import Authenticate, router as research_router
+from agent_research.api.security import ResearchBodyLimit
 from agent_research.config import Settings
 from agent_research.db.session import create_database_engine, create_session_factory, schema_is_ready
+from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit, SubmissionLimit
+from agent_research.research.services.store import ResearchStore
 
 
-def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[], bool] | None = None) -> FastAPI:
+def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[], bool] | None = None,
+               research_store: ResearchStore | None = None, authenticate: Authenticate | None = None,
+               submission_limit: SubmissionLimit | None = None, redis_eval: RedisEval | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings()
     engine = create_database_engine(settings) if readiness_probe is None and settings.database_url is not None else None
 
@@ -28,14 +34,22 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
                 engine.dispose()
 
     app = FastAPI(title="agent-research", lifespan=lifespan)
+    app.state.authenticate = authenticate
+    if submission_limit is None and redis_eval is not None:
+        submission_limit = RedisSubmissionLimit(redis_eval, limit=settings.submission_limit_per_minute)
+    app.state.submission_limit = submission_limit
+    app.state.research_store = research_store
     if readiness_probe is not None:
         app.state.readiness_probe = readiness_probe
     elif engine is not None:
         app.state.readiness_probe = partial(schema_is_ready, engine)
         app.state.session_factory = create_session_factory(engine)
+        if research_store is None:
+            app.state.research_store = ResearchStore(app.state.session_factory, settings=settings)
     else:
         app.state.readiness_probe = lambda: False
 
+    app.add_middleware(ResearchBodyLimit)
     app.middleware("http")(identify_request)
 
     @app.exception_handler(HTTPException)
@@ -50,4 +64,5 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
         return error_response(request, 422, "invalid_request", "The request did not pass validation.")
 
     app.include_router(health_router)
+    app.include_router(research_router)
     return app

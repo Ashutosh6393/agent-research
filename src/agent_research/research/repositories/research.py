@@ -66,6 +66,11 @@ class ResearchRepository:
                          updated_at=job.updated_at, request=job.request, request_version=job.request_version,
                          execution=job.execution)
 
+    def _active_execution_id(self) -> UUID | None:
+        if self.job.status == "running" and self.job.execution is not None:
+            return ExecutionMetadata.model_validate(self.job.execution).execution_id
+        return None
+
     def save_execution(self, execution: ExecutionMetadata) -> None:
         data = ExecutionMetadata.model_validate(execution)
         self.job.execution = data.model_dump(mode="json")
@@ -132,6 +137,7 @@ class ResearchRepository:
         return [_read_source(row) for row in rows]
 
     def save_evidence(self, plan_id: UUID, sources: list[Source], evidence: list[Evidence]) -> None:
+        execution_id = self._active_execution_id()
         plan = self._plan_by_id(plan_id)
         question_ids = {question.id for question in plan.sub_questions}
         saved_sources = {source.source_id: self.save_source(source) for source in sources}
@@ -153,6 +159,7 @@ class ResearchRepository:
             if row is None:
                 raise InvalidResearchLinks("Evidence must cite a source from this job")
             self.session.add(EvidenceRow(id=data.evidence_id, job_id=self.job.id, source_id=data.source_id,
+                                         execution_id=execution_id,
                                          payload=data.model_dump(mode="json")))
 
     def list_evidence(self) -> list[Evidence]:
@@ -162,6 +169,7 @@ class ResearchRepository:
         return [Evidence.model_validate(row.payload) for row in rows]
 
     def update_evidence(self, plan_id: UUID, evidence: list[Evidence]) -> None:
+        execution_id = self._active_execution_id()
         plan = self._plan_by_id(plan_id)
         question_ids = {question.id for question in plan.sub_questions}
         for item in evidence:
@@ -169,7 +177,8 @@ class ResearchRepository:
             row = self.session.scalar(select(EvidenceRow).where(
                 EvidenceRow.id == data.evidence_id, EvidenceRow.job_id == self.job.id,
             ))
-            if row is None or row.source_id != data.source_id or row.payload["content"] != data.content:
+            if (row is None or row.execution_id != execution_id or row.source_id != data.source_id
+                    or row.payload["content"] != data.content):
                 raise InvalidResearchLinks("Evidence updates must keep the original source and excerpt")
             if not question_ids.issuperset(data.associated_subquestion_ids):
                 raise InvalidResearchLinks("Evidence must point to subquestions in the plan")
@@ -177,23 +186,27 @@ class ResearchRepository:
 
     def save_report(self, report: ResearchReport) -> StoredReport:
         data = ResearchReport.model_validate(report)
+        execution_id = self._active_execution_id()
         citations = {item for claim in data.key_findings for item in claim.evidence_ids}
         citations.update(item for conflict in data.disagreements for side in conflict.viewpoints
                          for item in side.evidence_ids)
         links = dict(self.session.execute(select(EvidenceRow.id, EvidenceRow.source_id).where(
             EvidenceRow.job_id == self.job.id, EvidenceRow.id.in_(citations),
+            EvidenceRow.execution_id == execution_id,
         )).tuples().all())
         if links.keys() != citations:
-            raise InvalidResearchLinks("Every citation must point to evidence from this job")
+            raise InvalidResearchLinks("Every citation must point to evidence from this execution")
         if set(data.sources) != set(links.values()) or len(set(data.sources)) != len(data.sources):
             raise InvalidResearchLinks("Report sources must match the sources of the cited evidence")
         latest = self.session.scalar(select(func.max(ReportRow.version)).where(ReportRow.job_id == self.job.id))
         format_version = 2 if data.disagreements else DATA_FORMAT_VERSION
         payload = data.model_dump(mode="json", exclude={"disagreements"} if format_version == 1 else None)
-        row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=format_version, payload=payload)
+        row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=format_version, payload=payload,
+                        execution_id=execution_id)
         self.session.add(row)
         self.session.flush()
-        self.session.add_all(CitationRow(job_id=self.job.id, report_id=row.id, evidence_id=item) for item in citations)
+        self.session.add_all(CitationRow(job_id=self.job.id, report_id=row.id, evidence_id=item,
+                                         execution_id=execution_id) for item in citations)
         return _read_report(row)
 
     def read_report(self, version: int) -> StoredReport:

@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     max_searches: int = Field(default=15, ge=1, le=15)
     max_pages: int = Field(default=30, ge=1, le=30)
     run_timeout_seconds: int = Field(default=180, ge=1, le=180)
+    submission_limit_per_minute: int = Field(default=10, ge=1, le=1000)
     portkey_api_key: SecretStr | None = None
     portkey_openai_model: str | None = None
     portkey_xai_model: str | None = None
