@@ -10,7 +10,7 @@ uv run --offline --locked --no-sync python -m scripts.check_release --local --ch
 
 This runs the code and database tests, the safety checks, and both research score sets. There are no model calls.
 
-To include the shared request-limit test, set `AGENT_RESEARCH_TEST_REDIS_URL` to a dedicated Redis server on localhost. The test uses the same local PostgreSQL database setting and starts two API instances with a fixed caller check.
+To include the shared request-limit test, set `AGENT_RESEARCH_TEST_REDIS_URL` to a dedicated Redis server on localhost. The test uses the same local PostgreSQL database setting and starts two API instances with a fixed caller check. Add `--strict` to reject skipped tests. The full release check always rejects them. Install the worker and evaluation package groups before running the strict checks. The DeepEval and DeepTeam checks use fixed judge replies.
 
 To include Docker, set `AGENT_RESEARCH_PYTHON_IMAGE` and `AGENT_RESEARCH_UV_IMAGE` to cached image references ending in their exact `@sha256:…` IDs. The Docker build also needs the locked Linux packages in the local BuildKit uv cache. The test stack needs cached `postgres:17-alpine` and `redis:7.4-alpine` images.
 

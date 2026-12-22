@@ -6,6 +6,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -26,6 +28,25 @@ def command(*args: str) -> int:
         return subprocess.run(args, cwd=ROOT, check=False).returncode
     except OSError:
         return 1
+
+
+def run_required_pytest(*targets: str) -> int:
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / "pytest.xml"
+        code = command(sys.executable, "-m", "pytest", "-q", f"--junitxml={report}", *targets)
+        if code:
+            return code
+        try:
+            cases = list(ET.parse(report).iter("testcase"))
+        except (OSError, ET.ParseError):
+            cases = []
+    if not cases:
+        print("Required tests did not produce a result.", file=sys.stderr)
+        return 1
+    if any(case.find(kind) is not None for case in cases for kind in ("skipped", "failure", "error")):
+        print("A required test was skipped or did not pass.", file=sys.stderr)
+        return 1
+    return 0
 
 
 def local_database() -> bool:
@@ -69,23 +90,32 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local", action="store_true", required=True)
     parser.add_argument("--checks-only", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="Fail if any required test is skipped.")
     args = parser.parse_args()
     if not local_database():
         return 1
     type_checker = shutil.which("pyrefly") or str(Path(sys.executable).with_name(
         "pyrefly.exe" if sys.platform == "win32" else "pyrefly",
     ))
+
+    def pytest_step(*targets: str) -> int:
+        if args.strict or not args.checks_only:
+            return run_required_pytest(*targets)
+        return command(sys.executable, "-m", "pytest", "-q", *targets)
+
     checks = [
         ("lint", lambda: command("git", "diff", "--check")),
         ("types", lambda: command(type_checker, "check", "--python-interpreter-path", sys.executable,
                                   "src/agent_research", "scripts")),
-        ("unit", lambda: command(sys.executable, "-m", "pytest", "-q", "tests/unit")),
-        ("integration", lambda: command(sys.executable, "-m", "pytest", "-q", "tests/integration")),
-        ("safety", lambda: command(sys.executable, "-m", "pytest", "-q", "tests/unit/test_tool_guardrails.py",
+        ("unit", lambda: pytest_step("tests/unit")),
+        ("integration", lambda: pytest_step("tests/integration")),
+        ("safety", lambda: pytest_step("tests/unit/test_tool_guardrails.py",
                                    "tests/unit/test_security_input.py", "tests/integration/test_research_security.py")),
         ("fast evaluation", lambda: command(sys.executable, "-m", "scripts.run_evaluation_offline", "--profile", "fast")),
         ("full evaluation", lambda: command(sys.executable, "-m", "scripts.run_evaluation_offline", "--profile", "full")),
     ]
+    if args.strict or not args.checks_only:
+        checks.append(("evaluation SDKs", lambda: run_required_pytest("tests/release/test_evaluation_sdks.py")))
     if not args.checks_only:
         checks.append(("images", build_images))
         checks.append(("container rehearsal", lambda: command(sys.executable, "-m", "scripts.rehearse_release")))

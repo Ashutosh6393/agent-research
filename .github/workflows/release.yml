@@ -24,13 +24,23 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 56379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       AGENT_RESEARCH_TEST_DATABASE_URL: postgresql+psycopg://agent_research:local_test_only@127.0.0.1:55433/agent_research_test
+      AGENT_RESEARCH_TEST_REDIS_URL: redis://127.0.0.1:56379/0
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --locked --python 3.12
-      - run: uv run --offline --locked --no-sync python -m scripts.check_release --local --checks-only
+      - run: uv sync --locked --python 3.12 --group worker --group evaluation
+      - run: uv run --offline --locked --no-sync python -m scripts.check_release --local --checks-only --strict
 
   rehearsal:
     if: github.event_name == 'workflow_dispatch'

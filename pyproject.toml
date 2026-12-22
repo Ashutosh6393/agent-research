@@ -33,9 +33,12 @@ dev = [
     "pytest>=8",
 ]
 worker = ["trafilatura"]
+# DeepTeam imports sentry-sdk even when error reporting is off.
+evaluation = ["deepeval", "deepteam", "sentry-sdk"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src"]
+addopts = "-p no:deepeval"
 
 
 [tool.pyrefly]
