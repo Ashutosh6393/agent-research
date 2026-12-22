@@ -35,10 +35,10 @@ class RunEffects:
     def begin_node(self, name: str, sequence: int) -> None:
         self.prefix = f"{sequence}:{name}"
         self.positions.clear()
-        self.check_active()
+        self.check_active(stage=name)
 
-    def check_active(self) -> None:
-        if not self.journal.renew(self.claim, lease=timedelta(seconds=60)):
+    def check_active(self, *, stage: str | None = None) -> None:
+        if not self.journal.renew(self.claim, lease=timedelta(seconds=60), stage=stage):
             raise ProviderFailure(FailureCode.CANCELLED, operation="model", provider="worker")
 
     def key(self, operation: str) -> str:

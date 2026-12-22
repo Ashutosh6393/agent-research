@@ -1,9 +1,9 @@
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import ValidationError
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from pydantic import AwareDatetime, ValidationError
 
 from agent_research.api.errors import error_response
 from agent_research.guardrails.rate_limit import SubmissionLimit
@@ -39,6 +39,9 @@ def _store(request: Request) -> ResearchStore:
 Owner = Annotated[UUID, Depends(_caller)]
 Store = Annotated[ResearchStore, Depends(_store)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+JobStatus = Literal["queued", "running", "completed", "partial", "failed", "timed_out", "canceled"]
+STAGE_PROGRESS = {"plan": 10, "search": 30, "extract": 50, "assess": 65, "synthesize": 80, "verify": 95}
+STATUS_ERRORS = {"failed": "research_failed", "timed_out": "research_timed_out"}
 
 
 def _job_view(job) -> dict:
@@ -73,13 +76,36 @@ def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, 
         return error_response(request, 422, "invalid_request", "The request did not pass validation.")
 
 
+@router.get("/api/v1/research")
+def list_research_jobs(owner: Owner, store: Store, request: Request,
+                       page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+                       page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+                       status: JobStatus | None = None, created_from: AwareDatetime | None = None,
+                       created_before: AwareDatetime | None = None):
+    if created_from is not None and created_before is not None and created_from >= created_before:
+        return error_response(request, 422, "invalid_date_range", "The start must be before the end.")
+    jobs = store.list_jobs(owner, offset=(page - 1) * page_size, limit=page_size + 1, status=status,
+                           created_from=created_from, created_before=created_before)
+    return {"items": [_job_view(job) for job in jobs[:page_size]], "page": page, "page_size": page_size,
+            "has_more": len(jobs) > page_size}
+
+
 @router.get("/research/jobs/{job_id}", include_in_schema=False)
 @router.get("/api/v1/research/{job_id}")
 def status(job_id: UUID, owner: Owner, store: Store):
     try:
-        return _job_view(store.get_job(owner, job_id))
+        job, stage = store.get_job_status(owner, job_id)
     except JobNotFound:
         raise HTTPException(status_code=404) from None
+    current_stage = stage if stage in STAGE_PROGRESS else job.status
+    progress = STAGE_PROGRESS.get(current_stage)
+    if job.status == "queued":
+        current_stage, progress = "queued", 0
+    elif job.status in {"completed", "partial"}:
+        current_stage, progress = "finished", 100
+    error = STATUS_ERRORS.get(job.status)
+    return {**_job_view(job), "current_stage": current_stage, "progress": progress,
+            "error": {"code": error} if error else None}
 
 
 @router.get("/research/jobs/{job_id}/report", include_in_schema=False)

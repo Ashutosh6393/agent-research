@@ -1,11 +1,15 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select
+from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from agent_research.config import Settings
-from agent_research.research.repositories import ResearchRepository
+from agent_research.db.models.recovery import RunRow
+from agent_research.db.models.research import JobRow
+from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan
 from agent_research.research.schemas import ResearchReport, ResearchRequest, SearchResult, Source
 from agent_research.research.schemas.planning import PlannedQuery
@@ -43,6 +47,31 @@ class ResearchStore:
     def get_job(self, owner_id: UUID, job_id: UUID) -> StoredJob:
         with self._owned(owner_id, job_id) as repo:
             return repo.get_job()
+
+    def get_job_status(self, owner_id: UUID, job_id: UUID) -> tuple[JobRow, str | None]:
+        statement = select(JobRow, RunRow.current_stage).outerjoin(RunRow, RunRow.job_id == JobRow.id).where(
+            JobRow.user_id == owner_id, JobRow.id == job_id,
+        ).options(load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at))
+        with self.sessions() as session:
+            result = session.execute(statement).one_or_none()
+            if result is None:
+                raise JobNotFound()
+            return result[0], result[1]
+
+    def list_jobs(self, owner_id: UUID, *, offset: int, limit: int, status: str | None,
+                  created_from: datetime | None, created_before: datetime | None) -> list[JobRow]:
+        statement = select(JobRow).where(JobRow.user_id == owner_id).options(
+            load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at),
+        )
+        if status is not None:
+            statement = statement.where(JobRow.status == status)
+        if created_from is not None:
+            statement = statement.where(JobRow.created_at >= created_from)
+        if created_before is not None:
+            statement = statement.where(JobRow.created_at < created_before)
+        with self.sessions() as session:
+            return list(session.scalars(statement.order_by(JobRow.created_at.desc(), JobRow.id.desc())
+                                        .offset(offset).limit(limit)))
 
     def start_run(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata) -> None:
         with self._owned(owner_id, job_id, write=True) as repo:

@@ -23,6 +23,7 @@ class RunRow(IdRow, Base):
     terminal: Mapped[bool] = mapped_column(default=False)
     report_version: Mapped[int | None]
     trace_context: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    current_stage: Mapped[str | None] = mapped_column(String(20))
 
 
 class RunStepRow(Base):

@@ -146,7 +146,7 @@ class ExecutionJournal:
             raise StaleClaim("stale_claim")
         return row, now
 
-    def renew(self, claim: RunClaim, *, lease: timedelta = timedelta(seconds=30)) -> bool:
+    def renew(self, claim: RunClaim, *, lease: timedelta = timedelta(seconds=30), stage: str | None = None) -> bool:
         if lease <= timedelta(0):
             raise ValueError("Claim lease must be positive")
         with self.store.sessions.begin() as session:
@@ -154,6 +154,8 @@ class ExecutionJournal:
             if row.cancel_requested:
                 return False
             row.lease_until = min(now + lease, claim.deadline)
+            if stage is not None:
+                row.current_stage = stage
             return True
 
     def checkpoint_access(self, session: Session, claim: RunClaim) -> None:
