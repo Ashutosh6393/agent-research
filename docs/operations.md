@@ -18,10 +18,17 @@ uv run --offline --locked --no-sync python -m scripts.check_release --local
 
 The local command builds with network access disabled. It starts a fresh test stack, applies migrations, and queues a rail research job. Two worker containers complete the job in turn. The check restarts the API, reads the report, and restores a backup into a separate test database. Successful rehearsals record both image IDs under `implementations/09-deployment/`.
 
+After building the worker, check its page reader with the saved HTML notice.
+
+```powershell
+$env:AGENT_RESEARCH_TEST_WORKER_IMAGE = 'agent-research-worker:local'
+uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
+```
+
 ## Run the service images
 
 - Apply `python -m alembic upgrade head` once using the API image and a migration account. The API and worker use runtime database accounts. Both wait for the expected schema (database table layout).
-- Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Portkey settings. Include Trafilatura (the page reader) in the approved worker build.
+- Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Portkey settings. The worker image includes Trafilatura (the page reader).
 - The API expects `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to provide a trusted check from bearer token to owner ID. Set `AGENT_RESEARCH_REDIS_FACTORY=module:factory` to supply a context manager for the Redis evaluator. It receives the secret Redis URL and a timeout. Install the approved adapters in the API image. The sample test stack uses fixed adapters.
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
