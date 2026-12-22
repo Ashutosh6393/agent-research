@@ -6,6 +6,14 @@ from pydantic import Field, model_validator
 from .common import Count, Money, NonBlank, ResearchData, Timestamp
 
 
+class ResearchQualityCounts(ResearchData):
+    covered_questions: Count
+    expected_questions: Count
+    valid_citations: Count
+    checked_citations: Count
+    unsupported_findings: Count
+
+
 class ExecutionMetadata(ResearchData):
     execution_id: UUID
     started_at: Timestamp
@@ -15,6 +23,9 @@ class ExecutionMetadata(ResearchData):
     estimated_cost: Money | None = None
     search_count: Count = 0
     extraction_count: Count = 0
+    search_successes: Count | None = None
+    extraction_successes: Count | None = None
+    quality_counts: ResearchQualityCounts | None = None
     retry_count: Count = 0
     fallback_count: Count = 0
     model_versions: dict[NonBlank, NonBlank] = Field(default_factory=dict)

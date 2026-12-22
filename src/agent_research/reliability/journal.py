@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from agent_research.agent.state import JsonRecord
 from agent_research.db.models.recovery import RunAttemptRow, RunRow, RunStepRow
 from agent_research.db.models.research import UserRow
+from agent_research.observability.runtime import TraceLink, observer
 from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import ExecutionMetadata, ResearchReport, ResearchRequest
 from agent_research.research.schemas.storage import StoredReport
@@ -46,6 +47,7 @@ class RunClaim:
     execution_id: UUID
     generation: int
     deadline: datetime
+    trace_context: dict | None = None
 
 
 def _db_time(session: Session) -> datetime:
@@ -58,11 +60,11 @@ class ExecutionJournal:
     def __init__(self, store: ResearchStore):
         self.store = store
 
-    def submit(self, owner_id: UUID, key: str, request: ResearchRequest) -> UUID:
+    def submit(self, owner_id: UUID, key: str, request: ResearchRequest, *, trace: TraceLink | None = None) -> UUID:
         if not key.strip() or len(key) > 128:
             raise ValueError("Invalid submission key")
         validated = self.store.validate_request(request)
-        with self.store.sessions.begin() as session:
+        with observer().span("db.submit"), self.store.sessions.begin() as session:
             # Concurrent submissions for one owner must agree on the job ID.
             if session.scalar(select(UserRow.id).where(UserRow.id == owner_id).with_for_update()) is None:
                 raise JobNotFound()
@@ -72,7 +74,8 @@ class ExecutionJournal:
                     raise SubmissionConflict("submission_key_conflict")
                 return row.job_id
             job = ResearchRepository.create_job(session, owner_id, validated)
-            session.add(RunRow(job_id=job.id, owner_id=owner_id, submission_key=key))
+            session.add(RunRow(job_id=job.id, owner_id=owner_id, submission_key=key,
+                               trace_context=trace.model_dump() if trace is not None else None))
             return job.id
 
     def _row(self, session: Session, owner: UUID, job: UUID) -> RunRow:
@@ -85,7 +88,7 @@ class ExecutionJournal:
         if lease <= timedelta(0):
             raise ValueError("Claim lease must be positive")
         while True:
-            with self.store.sessions.begin() as session:
+            with observer().span("db.claim"), self.store.sessions.begin() as session:
                 now = _db_time(session)
                 row = session.scalar(select(RunRow).where(
                     RunRow.terminal.is_(False),
@@ -120,7 +123,13 @@ class ExecutionJournal:
             return None
         row.generation += 1
         row.lease_until = min(now + lease, deadline)
-        return RunClaim(row.owner_id, row.job_id, row.id, row.generation, deadline)
+        return RunClaim(row.owner_id, row.job_id, row.id, row.generation, deadline, row.trace_context)
+
+    def remember_trace(self, claim: RunClaim, trace: TraceLink) -> None:
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            if row.trace_context is None:
+                row.trace_context = trace.model_dump()
 
     def is_terminal(self, owner: UUID, job: UUID) -> bool:
         with self.store.sessions.begin() as session:
@@ -218,6 +227,12 @@ class ExecutionJournal:
             attempt.result = json_record.validate_python(result)
             attempt.actual = actual
 
+    def attempt_count(self, claim: RunClaim) -> int:
+        with self.store.sessions.begin() as session:
+            self._check(session, claim)
+            return session.scalar(select(func.count()).select_from(RunAttemptRow)
+                                  .where(RunAttemptRow.run_id == claim.execution_id)) or 0
+
     @staticmethod
     def _require_active(row: RunRow, provider: str) -> None:
         if row.cancel_requested:
@@ -228,7 +243,7 @@ class ExecutionJournal:
 
     def finish_with_metadata(self, claim: RunClaim, status: Terminal, report: ResearchReport | None,
                              metadata: ExecutionMetadata | None) -> StoredReport | None:
-        with self.store.sessions.begin() as session:
+        with observer().span("db.finish"), self.store.sessions.begin() as session:
             row, now = self._check(session, claim, allow_terminal=True)
             repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
             if row.terminal:

@@ -1,0 +1,101 @@
+from decimal import Decimal
+
+from opentelemetry.metrics import Observation
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from agent_research.db.models.recovery import RunAttemptRow, RunRow
+from agent_research.db.models.research import JobRow
+from agent_research.research.schemas import ExecutionMetadata, ModelUsage
+
+from .runtime import Observer
+
+
+class ResearchMetrics(BaseModel):
+    completed: int = 0
+    partial: int = 0
+    failed: int = 0
+    canceled: int = 0
+    timed_out: int = 0
+    average_seconds: float | None = None
+    known_cost_usd: str = "0"
+    unknown_cost_attempts: int = 0
+    known_input_tokens: int = 0
+    known_output_tokens: int = 0
+    unknown_token_attempts: int = 0
+    model_attempts: int = 0
+    search_attempts: int = 0
+    extraction_attempts: int = 0
+    retry_count: int = 0
+    fallback_count: int = 0
+    search_successes: int = 0
+    extraction_successes: int = 0
+    covered_questions: int = 0
+    expected_questions: int = 0
+    valid_citations: int = 0
+    checked_citations: int = 0
+    unsupported_findings: int = 0
+
+
+def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
+    result = ResearchMetrics()
+    seconds = []
+    known_cost = Decimal(0)
+    with sessions() as session:
+        executions = session.scalars(select(JobRow.execution).join(RunRow, RunRow.job_id == JobRow.id).where(
+            RunRow.terminal.is_(True), JobRow.execution.is_not(None),
+        ))
+        for value in executions:
+            run = ExecutionMetadata.model_validate(value)
+            status = run.execution_status
+            if status != "running":
+                setattr(result, status, getattr(result, status) + 1)
+            if run.completed_at is not None:
+                seconds.append((run.completed_at - run.started_at).total_seconds())
+            result.search_attempts += run.search_count
+            result.extraction_attempts += run.extraction_count
+            result.retry_count += run.retry_count
+            result.fallback_count += run.fallback_count
+            result.search_successes += run.search_successes or 0
+            result.extraction_successes += run.extraction_successes or 0
+            if run.quality_counts is not None:
+                quality = run.quality_counts
+                result.covered_questions += quality.covered_questions
+                result.expected_questions += quality.expected_questions
+                result.valid_citations += quality.valid_citations
+                result.checked_citations += quality.checked_citations
+                result.unsupported_findings += quality.unsupported_findings
+        for cost, raw_usage in session.execute(select(RunAttemptRow.actual, RunAttemptRow.result["usage"])):
+            result.model_attempts += 1
+            if cost is None:
+                result.unknown_cost_attempts += 1
+            else:
+                known_cost += cost
+            usage = ModelUsage.model_validate(raw_usage) if raw_usage is not None else None
+            if usage is None or usage.input_tokens is None or usage.output_tokens is None:
+                result.unknown_token_attempts += 1
+            if usage is not None:
+                result.known_input_tokens += usage.input_tokens or 0
+                result.known_output_tokens += usage.output_tokens or 0
+    result.known_cost_usd = format(known_cost.normalize(), "f")
+    result.average_seconds = sum(seconds) / len(seconds) if seconds else None
+    return result
+
+
+def register_research_metrics(recorder: Observer, sessions: sessionmaker[Session]) -> None:
+    if recorder.meter_provider is None or recorder.metrics_registered:
+        return
+    recorder.metrics_registered = True
+    meter = recorder.meter_provider.get_meter("agent-research")
+
+    def values(_options):
+        try:
+            data = read_research_metrics(sessions)
+        except Exception:
+            return []
+        return [Observation(float(value), {"measurement": name}) for name, value in data.model_dump().items()
+                if value is not None]
+
+    # These measurements are snapshots of durable rows, not counts of emitted log events.
+    meter.create_observable_gauge("agent_research.durable_snapshot", callbacks=[values])

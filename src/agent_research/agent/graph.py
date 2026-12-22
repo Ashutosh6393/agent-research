@@ -5,6 +5,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Checkpointer
 
+from agent_research.observability.runtime import observer
 from .state import ResearchState
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,10 @@ def _logged_step(name: str, step: Callable, clock: Callable[[], float]):
         started = clock()
         outcome = "completed"
         try:
-            return step(state)
+            with observer().span(f"research.{name}", execution_id=state["execution_id"], job_id=state["job_id"]) as span:
+                result = step(state)
+                span.set(outcome="completed")
+                return result
         except Exception:
             outcome = "stopped"
             raise

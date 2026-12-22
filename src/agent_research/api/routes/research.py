@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from agent_research.api.errors import error_response
 from agent_research.guardrails.rate_limit import SubmissionLimit
+from agent_research.observability.runtime import observer
 from agent_research.reliability.journal import ExecutionJournal, SubmissionConflict
 from agent_research.research.repositories import JobNotFound
 from agent_research.research.schemas import ResearchRequest
@@ -59,8 +60,11 @@ def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, 
         return error_response(request, 429, "submission_limit", "Wait before submitting another research job.",
                               headers={"Retry-After": str(delay)})
     try:
-        job = ExecutionJournal(store).submit(owner, key, data)
-        return _job_view(store.get_job(owner, job))
+        telemetry = observer()
+        with telemetry.span("research.submit") as span:
+            job = ExecutionJournal(store).submit(owner, key, data, trace=telemetry.link())
+            span.set(job_id=job, outcome="completed")
+            return _job_view(store.get_job(owner, job))
     except JobNotFound:
         raise HTTPException(status_code=404) from None
     except SubmissionConflict:

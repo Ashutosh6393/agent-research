@@ -43,3 +43,4 @@ class ResearchState(TypedDict):
     disagreements: NotRequired[list[JsonRecord]]
     sequence: NotRequired[int]
     runtime: NotRequired[JsonRecord]
+    unsupported_findings: NotRequired[int]

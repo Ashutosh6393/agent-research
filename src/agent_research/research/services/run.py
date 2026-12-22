@@ -20,6 +20,7 @@ from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, Wor
 from agent_research.guardrails.text import safe_evidence
 from agent_research.llm.portkey import create_portkey_router
 from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
+from agent_research.observability.runtime import observer
 from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.reliability.budget import RunBudget
 from agent_research.reliability.errors import FailureCode, ProviderFailure
@@ -29,6 +30,7 @@ from agent_research.research.interfaces import ContentExtractor, SearchProvider,
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
 from agent_research.research.schemas.storage import StoredReport
+from agent_research.research.schemas.usage import ResearchQualityCounts
 from agent_research.tools.search.normalize import clean_query
 
 from agent_research.research.services.store import ResearchStore
@@ -87,6 +89,10 @@ class ModelCalls:
             self.retry_count += 1
         if event.kind == "fallback":
             self.fallback_count += 1
+        if event.kind in {"retry", "repair", "fallback"}:
+            with observer().span("provider.model.route", provider=event.provider, attempt=event.attempt,
+                                 retry=event.kind != "fallback", fallback=event.kind == "fallback"):
+                pass
 
     def record_usage(self, usage: ModelUsage) -> None:
         self.usage.append(usage)
@@ -199,7 +205,25 @@ def verify(state: ResearchState) -> dict:
     return {"report": report.model_dump(mode="json"), "issues": [*state["issues"], *issues]}
 
 
-def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls, retrieval: Retrieval):
+def _quality_counts(result: dict, report: ResearchReport | None) -> ResearchQualityCounts | None:
+    if report is None or "plan" not in result:
+        return None
+    plan = ResearchPlan.model_validate(result["plan"])
+    evidence = {item.evidence_id: item for item in (Evidence.model_validate(row) for row in result.get("evidence", []))}
+    findings = {key for claim in report.key_findings for key in claim.evidence_ids}
+    disputes = {key for conflict in report.disagreements for side in conflict.viewpoints for key in side.evidence_ids}
+    covered = {key for identifier in findings for key in evidence[identifier].associated_subquestion_ids}
+    if "coverage" in result:
+        covered &= {row["subquestion_id"] for row in result["coverage"] if row["status"] == "covered"}
+    draft = ReportDraft.model_validate(result.get("draft", {"findings": []}))
+    inspected = {key for claim in draft.findings for key in claim.evidence_ids} | disputes
+    return ResearchQualityCounts(covered_questions=len(covered), expected_questions=len(plan.sub_questions),
+                                 valid_citations=len(findings | disputes), checked_citations=len(inspected),
+                                 unsupported_findings=result.get("unsupported_findings", 0))
+
+
+def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls, retrieval: Retrieval,
+               quality_counts: ResearchQualityCounts | None = None):
     tokens = None
     all_usage_reported = bool(calls.usage) and calls.physical_attempts == len(calls.usage)
     if all_usage_reported and all(row.input_tokens is not None and row.output_tokens is not None for row in calls.usage):
@@ -213,6 +237,8 @@ def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls,
         total_tokens=tokens, estimated_cost=cost, search_count=retrieval.search_count,
         extraction_count=retrieval.extraction_count, model_versions={row.provider: row.model for row in calls.usage},
         retry_count=calls.retry_count + retrieval.retry_count, fallback_count=calls.fallback_count,
+        search_successes=retrieval.successful_searches, extraction_successes=retrieval.successful_extractions,
+        quality_counts=quality_counts,
     )
 
 
@@ -286,6 +312,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         "request": request.model_dump(mode="json"), "issues": [],
     }
     report = None
+    result = {}
     try:
         steps = {"plan": calls.plan, "search": retrieval.find, "extract": retrieval.read,
                  "synthesize": calls.synthesize, "verify": verify}
@@ -338,7 +365,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         if "all_searches_failed" in issues:
             outcome = "failed"
         else:
-            report = ResearchReport.model_validate(result["report"])
+            with observer().span("research.output", job_id=job_id, execution_id=start.execution_id):
+                report = ResearchReport.model_validate(result["report"])
     except WorkflowStop as error:
         outcome, issues = error.outcome, [str(error)]
     except (StaleClaim, RecoverableInterruption):
@@ -353,7 +381,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         outcome, issues = "failed", ["storage_error"]
     except Exception:
         outcome, issues = "failed", ["workflow_error"]
-    execution = _execution(start, outcome, calls, retrieval)
+    execution = _execution(start, outcome, calls, retrieval, _quality_counts(result, report))
     try:
         stored = (managed.journal.finish_with_metadata(managed.claim, outcome, report, execution) if managed
                   else store.finish_run(owner_id, job_id, execution, report))

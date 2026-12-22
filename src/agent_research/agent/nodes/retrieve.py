@@ -33,6 +33,7 @@ class Retrieval:
         self.extraction_count = 0
         self.rounds = 0
         self.successful_searches = 0
+        self.successful_extractions = 0
         self.tried: set[str] = set()
         self.approved_pages: set[str] = set()
         self.content_by_url: dict[str, str] = {}
@@ -44,6 +45,7 @@ class Retrieval:
         return {
             "search_count": self.search_count, "extraction_count": self.extraction_count,
             "rounds": self.rounds, "successful_searches": self.successful_searches, "retry_count": self.retry_count,
+            "successful_extractions": self.successful_extractions,
             "tried": sorted(self.tried), "content_by_url": self.content_by_url,
             "approved_pages": sorted(self.approved_pages),
             "sources": {key: str(source.source_id) for key, source in self.source_by_content.items()},
@@ -57,6 +59,7 @@ class Retrieval:
         self.extraction_count = state["extraction_count"]
         self.rounds = state["rounds"]
         self.successful_searches = state["successful_searches"]
+        self.successful_extractions = state.get("successful_extractions", 0)
         self.retry_count = state["retry_count"]
         self.tried = set(state["tried"])
         self.approved_pages = set(state.get("approved_pages", []))
@@ -195,6 +198,7 @@ class Retrieval:
             if source.extraction_status != "success" or not source.content_hash:
                 issues.append("no_page_text")
                 continue
+            self.successful_extractions += 1
             content_key = self.content_by_url.setdefault(str(source.canonical_url), source.content_hash)
             self.content_by_url[url] = content_key
             self.source_by_content.setdefault(content_key, source)

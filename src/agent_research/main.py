@@ -15,12 +15,15 @@ from agent_research.api.security import ResearchBodyLimit
 from agent_research.config import Settings
 from agent_research.db.session import create_database_engine, create_session_factory, schema_is_ready
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit, SubmissionLimit
+from agent_research.observability.runtime import OFF, Observer
+from agent_research.observability.metrics import register_research_metrics
 from agent_research.research.services.store import ResearchStore
 
 
 def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[], bool] | None = None,
                research_store: ResearchStore | None = None, authenticate: Authenticate | None = None,
-               submission_limit: SubmissionLimit | None = None, redis_eval: RedisEval | None = None) -> FastAPI:
+               submission_limit: SubmissionLimit | None = None, redis_eval: RedisEval | None = None,
+               observer: Observer | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings()
     engine = create_database_engine(settings) if readiness_probe is None and settings.database_url is not None else None
 
@@ -34,6 +37,7 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
                 engine.dispose()
 
     app = FastAPI(title="agent-research", lifespan=lifespan)
+    app.state.observer = observer or (Observer.offline() if settings.observability_mode == "offline" else OFF)
     app.state.authenticate = authenticate
     if submission_limit is None and redis_eval is not None:
         submission_limit = RedisSubmissionLimit(redis_eval, limit=settings.submission_limit_per_minute)
@@ -48,6 +52,8 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
             app.state.research_store = ResearchStore(app.state.session_factory, settings=settings)
     else:
         app.state.readiness_probe = lambda: False
+    if app.state.research_store is not None:
+        register_research_metrics(app.state.observer, app.state.research_store.sessions)
 
     app.add_middleware(ResearchBodyLimit)
     app.middleware("http")(identify_request)

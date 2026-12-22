@@ -8,6 +8,8 @@ from uuid import UUID
 from pydantic import BaseModel, ValidationError
 
 from agent_research.agent.state import JsonRecord, WorkflowStop
+from agent_research.observability.model_calls import observe_model
+from agent_research.observability.runtime import observer
 from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
 from agent_research.research.repositories import ResearchRepository
 from agent_research.research.schemas import Evidence, ModelUsage, ResearchPlan, SearchResult, Source
@@ -52,7 +54,8 @@ class RunEffects:
         saved = self.journal.read_step(self.claim, key)
         if saved is None:
             try:
-                saved = call()
+                with observer().span(f"provider.{kind}"):
+                    saved = call()
             except ProviderFailure as error:
                 saved = json_record.validate_python({
                     "failure": str(error.code), "provider": error.provider, "retry_after": error.retry_after,
@@ -128,13 +131,21 @@ class ReplayModel:
         key = self.effects.key("model")
         saved = journal.reserve(claim, key, cost, provider=self.provider)
         if saved is None:
-            try:
+            def send() -> tuple[Reply, ModelUsage]:
                 bounded = getattr(self.client, "generate_limited", None)
                 if bounded is None:
                     raw, usage = self.client.generate_structured(task, schema)
                 else:
                     raw, usage = bounded(task, schema, timeout_seconds=timeout_seconds, output_tokens=output_tokens)
-                reply, usage = schema.model_validate(raw), ModelUsage.model_validate(usage)
+                return schema.model_validate(raw), ModelUsage.model_validate(usage)
+
+            telemetry = observer()
+            try:
+                if telemetry.tracer is not None or telemetry.model_sink is not None:
+                    reply, usage = observe_model(self.provider, journal.attempt_count(claim), schema, send,
+                                                 allowed_model=getattr(self.client, "model_id", None))
+                else:
+                    reply, usage = send()
             except (ProviderFailure, ValidationError, TimeoutError) as error:
                 code = (error.code if isinstance(error, ProviderFailure) else FailureCode.INVALID_REPLY
                         if isinstance(error, ValidationError) else FailureCode.TIMEOUT)

@@ -32,10 +32,14 @@ async def identify_request(request: Request, call_next):
     incoming = request.headers.get("X-Request-ID", "")
     request_id = incoming if _REQUEST_ID.fullmatch(incoming) else uuid4().hex
     request.state.request_id = request_id
-    try:
-        response = await call_next(request)
-    except Exception:
-        response = error_response(request, 500, "internal_error", "The request could not be completed.")
+    recorder = request.app.state.observer
+    with recorder.activate(), recorder.span("api.request", root=True, method=request.method) as span:
+        try:
+            response = await call_next(request)
+        except Exception:
+            response = error_response(request, 500, "internal_error", "The request could not be completed.")
+        route = getattr(request.scope.get("route"), "path", "other")
+        span.set(route=route, status_code=response.status_code)
     response.headers["X-Request-ID"] = request_id
     request_log.info("request_completed", extra={
         "request_id": request_id, "method": request.method, "status_code": response.status_code,

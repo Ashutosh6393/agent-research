@@ -198,6 +198,7 @@ class QualitySteps:
                 issues.append("claim_review_unavailable")
             if len(accepted) < len(draft.findings):
                 issues.append("unsupported_claim")
+        unsupported_findings = len(draft.findings) - len(accepted)
         disputed = set(self.previous)
         accepted = [claim for claim in accepted if not any(
             disputed.intersection(known[key].associated_subquestion_ids) for key in claim.evidence_ids
@@ -231,4 +232,5 @@ class QualitySteps:
                 *(known[key].source_id for conflict in report.disagreements
                   for side in conflict.viewpoints for key in side.evidence_ids),
             ]))
-        return {"report": report.model_dump(mode="json"), "issues": [*issues, *notes]}
+        return {"report": report.model_dump(mode="json"), "issues": [*issues, *notes],
+                "unsupported_findings": unsupported_findings}

@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from agent_research.db.models.recovery import CheckpointRow, CheckpointWriteRow
+from agent_research.observability.runtime import observer
 from agent_research.reliability.journal import ExecutionJournal, RunClaim
 
 
@@ -61,7 +62,7 @@ class PostgresProgress(BaseCheckpointSaver[int]):
                 statement = statement.where(CheckpointRow.checkpoint_id < checkpoint_id)
         if filter is not None:
             statement = statement.where(CheckpointRow.details.contains(filter))
-        with self.journal.store.sessions.begin() as session:
+        with observer().span("db.checkpoint.read"), self.journal.store.sessions.begin() as session:
             self.journal.checkpoint_access(session, self.claim)
             results = [self._tuple(session, row) for row in session.scalars(
                 statement.order_by(CheckpointRow.checkpoint_id.desc()).limit(limit)
@@ -72,7 +73,7 @@ class PostgresProgress(BaseCheckpointSaver[int]):
             new_versions: ChannelVersions) -> RunnableConfig:
         namespace, parent = self._scope(config)
         encoding, payload = self.serde.dumps_typed(checkpoint)
-        with self.journal.store.sessions.begin() as session:
+        with observer().span("db.checkpoint.write"), self.journal.store.sessions.begin() as session:
             self.journal.checkpoint_access(session, self.claim)
             session.execute(insert(CheckpointRow).values(
                 run_id=self.claim.execution_id, namespace=namespace, checkpoint_id=checkpoint["id"],
@@ -85,7 +86,7 @@ class PostgresProgress(BaseCheckpointSaver[int]):
         namespace, checkpoint_id = self._scope(config)
         if checkpoint_id is None:
             raise ValueError("Pending writes require a checkpoint ID")
-        with self.journal.store.sessions.begin() as session:
+        with observer().span("db.checkpoint.write"), self.journal.store.sessions.begin() as session:
             self.journal.checkpoint_access(session, self.claim)
             for index, (channel, value) in enumerate(writes):
                 position = WRITES_IDX_MAP.get(channel, index)
