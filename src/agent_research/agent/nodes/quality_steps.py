@@ -33,10 +33,12 @@ class Calls(Protocol):
 
 
 class QualitySteps:
-    def __init__(self, reviewer: StructuredModelProvider, calls: Calls, retrieval: Retrieval):
+    def __init__(self, reviewer: StructuredModelProvider, calls: Calls, retrieval: Retrieval, *,
+                 allow_follow_up: bool = True):
         self.reviewer = reviewer
         self.calls = calls
         self.retrieval = retrieval
+        self.allow_follow_up = allow_follow_up
         self.previous: dict[str, Disagreement] = {}
         self.ratings: dict[tuple[UUID, str], Assessment] = {}
 
@@ -130,7 +132,7 @@ class QualitySteps:
 
     def _follow_up(self, state: ResearchState, missing: dict[str, str], rating_task: str, issues: list[str]) -> list[dict]:
         retrieval = self.retrieval
-        if (not missing or retrieval.rounds >= self.calls.request.max_iterations
+        if (not self.allow_follow_up or not missing or retrieval.rounds >= self.calls.request.max_iterations
                 or retrieval.search_count >= retrieval.limits.searches
                 or retrieval.extraction_count >= retrieval.limits.pages):
             return []

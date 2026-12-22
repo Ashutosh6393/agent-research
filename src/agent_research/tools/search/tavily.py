@@ -62,22 +62,27 @@ class TavilySearchProvider:
 
 
 class ConfiguredTavilyProvider:
-    def __init__(self, api_key: SecretStr, max_results: int, transport: httpx.BaseTransport | None):
+    def __init__(self, api_key: SecretStr, max_results: int, transport: httpx.BaseTransport | None, *,
+                 basic_only: bool = False):
         self._api_key = api_key
         self._max_results = max_results
         self._transport = transport
+        self._basic_only = basic_only
 
     def search(self, query: str) -> list[SearchResult]:
         return self.search_with_timeout(query, timeout_seconds=15)
 
     def search_with_timeout(self, query: str, *, timeout_seconds: float) -> list[SearchResult]:
         def fetch(clean: str) -> object:
+            payload = {"query": clean, "max_results": self._max_results, "include_answer": False}
+            if self._basic_only:
+                payload.update(search_depth="basic", auto_parameters=False)
             with httpx.Client(transport=self._transport, timeout=min(15, timeout_seconds), trust_env=False) as client:
                 try:
                     reply = client.post(
                         "https://api.tavily.com/search",
                         headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
-                        json={"query": clean, "max_results": self._max_results, "include_answer": False},
+                        json=payload,
                     )
                 except httpx.TimeoutException:
                     raise ProviderFailure(FailureCode.TIMEOUT, operation="search", provider="tavily") from None
@@ -97,9 +102,10 @@ class ConfiguredTavilyProvider:
 
 
 def create_tavily_provider(*, api_key: SecretStr, max_results: int = 5,
-                           transport: httpx.BaseTransport | None = None) -> ConfiguredTavilyProvider:
+                           transport: httpx.BaseTransport | None = None,
+                           basic_only: bool = False) -> ConfiguredTavilyProvider:
     if transport is None and not api_key.get_secret_value():
         raise ValueError("Tavily credentials are required for live use")
     if not 1 <= max_results <= 10:
         raise ValueError("Search result count must be between 1 and 10")
-    return ConfiguredTavilyProvider(api_key, max_results, transport)
+    return ConfiguredTavilyProvider(api_key, max_results, transport, basic_only=basic_only)

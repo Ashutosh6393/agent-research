@@ -16,7 +16,7 @@ from agent_research.agent.checkpoints import PostgresProgress
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
-from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, WorkflowStop
+from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, SearchStrategy, WorkflowStop
 from agent_research.guardrails.text import safe_evidence
 from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
@@ -246,7 +246,10 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                  extractor: ContentExtractor, model: StructuredModelProvider | None = None, limits: RunLimits | None = None,
                  clock: Callable[[], float] = monotonic,
                  quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None,
-                 managed: RunEffects | None = None, interrupt_before: list[str] | None = None) -> RunResult:
+                 managed: RunEffects | None = None, interrupt_before: list[str] | None = None,
+                 search_strategy: SearchStrategy | None = None) -> RunResult:
+    if managed is not None and search_strategy is not None:
+        raise ValueError("Benchmark search strategies require an independent job")
     job = store.get_job(owner_id, job_id)
     if job.request is None or job.status != ("running" if managed else "queued"):
         raise RunNotAvailable("job_not_available")
@@ -306,7 +309,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
 
     calls = ModelCalls(model, store, owner_id, job_id, request, limits, time_left, router)
     retrieval = Retrieval(store, owner_id, job_id, search, extractor, limits, time_left,
-                          retry=router.retry if router is not None else None)
+                          retry=router.retry if router is not None else None, strategy=search_strategy)
     state: ResearchState = {
         "format_version": 1, "job_id": str(job_id), "execution_id": str(start.execution_id),
         "request": request.model_dump(mode="json"), "issues": [],
@@ -320,7 +323,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         if quality_review is not None:
             # Plan, synthesis, final review, one review per round, and follow-ups between rounds.
             calls.max_calls = 2 + 2 * request.max_iterations
-            quality = QualitySteps(quality_review, calls, retrieval)
+            quality = QualitySteps(quality_review, calls, retrieval,
+                                   allow_follow_up=search_strategy in {None, "targeted"})
             steps.update(assess=quality.assess, synthesize=quality.synthesize, verify=quality.verify)
         if managed:
             def restore(runtime: dict) -> None:

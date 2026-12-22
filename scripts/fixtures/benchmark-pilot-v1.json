@@ -1,0 +1,35 @@
+{
+  "version": "public-pilot-v1",
+  "cases": [
+    {
+      "id": "redis-ttl-missing-and-persistent",
+      "family": "technical",
+      "question": "Starting with Redis 2.8, what does TTL return when a key is missing, and when it exists but has no expiration?",
+      "sources": [
+        {
+          "id": "redis-docs",
+          "url": "https://redis.io/docs/latest/commands/ttl/",
+          "title": "Redis TTL command",
+          "origin": "Redis",
+          "passage": "The command returns -2 if the key does not exist. The command returns -1 if the key exists but has no associated expire."
+        }
+      ],
+      "findings": [
+        {
+          "id": "missing",
+          "topic": "missing",
+          "statement": "TTL returns -2 if the key does not exist.",
+          "aliases": ["For a missing key, TTL returns -2."],
+          "references": ["redis-docs"]
+        },
+        {
+          "id": "persistent",
+          "topic": "persistent",
+          "statement": "TTL returns -1 if the key exists but has no expiration.",
+          "aliases": ["For an existing key with no expiration, TTL returns -1."],
+          "references": ["redis-docs"]
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ from typing import Literal, NotRequired, TypedDict
 from pydantic import BaseModel, Field, JsonValue
 
 RunOutcome = Literal["completed", "partial", "failed", "timed_out", "canceled"]
+SearchStrategy = Literal["broad", "parallel", "targeted"]
 JsonRecord = dict[str, JsonValue]
 
 

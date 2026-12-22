@@ -1,12 +1,14 @@
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from uuid import UUID
 
-from agent_research.agent.state import ResearchState, RunLimits, SearchHit
+from agent_research.agent.state import ResearchState, RunLimits, SearchHit, SearchStrategy
 from agent_research.guardrails.tools import ToolDenied, authorize_page, authorize_tool
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.reliability.retry import RetryPolicy
 from agent_research.research.interfaces import ContentExtractor, SearchProvider
-from agent_research.research.schemas import Evidence, ResearchPlan, SearchResult, Source
+from agent_research.research.schemas import Evidence, ResearchPlan, ResearchRequest, SearchResult, Source
 from agent_research.research.schemas.planning import PlannedQuery
 from agent_research.research.services.store import ResearchStore
 from agent_research.tools.extraction.reader import ExtractionFailure
@@ -19,7 +21,7 @@ from .quality import normalized
 class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
                  extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float],
-                 retry: RetryPolicy | None = None):
+                 retry: RetryPolicy | None = None, *, strategy: SearchStrategy | None = None):
         self.store = store
         self.owner = owner
         self.job = job
@@ -28,6 +30,7 @@ class Retrieval:
         self.limits = limits
         self.time_left = time_left
         self.retry = retry
+        self.strategy = strategy
         self.retry_count = 0
         self.search_count = 0
         self.extraction_count = 0
@@ -80,6 +83,9 @@ class Retrieval:
         hits: dict[str, SearchHit] = {}
         issues = list(state["issues"])
         queries = [PlannedQuery.model_validate(row) for row in state["queries"]] if "queries" in state else plan.search_queries
+        if self.strategy == "broad":
+            question = ResearchRequest.model_validate(state["request"]).query
+            queries = [PlannedQuery(query=question, subquestion_id=item.id) for item in plan.sub_questions]
         for item in queries:
             query = clean_query(item.query)
             if query is None:
@@ -99,13 +105,17 @@ class Retrieval:
             issues.append("search_limit")
         if available > 0:
             self.rounds += 1
-        for key, (query, questions) in list(groups.items())[:available]:
-            if self.search_count >= self.limits.searches:
+        selected = list(groups.items())[:available]
+        batch = self._benchmark_batch([query for _, (query, _) in selected]) if self.strategy and selected else None
+        for index, (key, (query, questions)) in enumerate(selected):
+            if batch is None and self.search_count >= self.limits.searches:
                 issues.append("search_limit")
                 break
             self.tried.add(key)
             try:
-                results = self._search(query)
+                results = self._search(query) if batch is None else batch[index]
+                if isinstance(results, (SearchFailure, ProviderFailure)):
+                    raise results
             except (SearchFailure, ProviderFailure) as error:
                 issues.append(str(error))
                 continue
@@ -134,6 +144,26 @@ class Retrieval:
             else:
                 issues = [issue for issue in issues if issue != "no_search_results"]
         return {"hits": list(hits.values()), "issues": issues}
+
+    def _benchmark_batch(self, queries: list[str]) -> list[list[SearchResult] | SearchFailure | ProviderFailure]:
+        authorize_tool("search")
+        self.time_left()
+        # Reserve every call before dispatch. Merge and store results in plan order.
+        self.search_count += len(queries)
+
+        def search(query: str) -> list[SearchResult] | SearchFailure | ProviderFailure:
+            remaining = self.time_left()
+            try:
+                bounded = getattr(self.search, "search_with_timeout", None)
+                return bounded(query, timeout_seconds=remaining) if bounded else self.search.search(query)
+            except (SearchFailure, ProviderFailure) as error:
+                return error
+
+        if len(queries) == 1:
+            return [search(queries[0])]
+        with ThreadPoolExecutor(max_workers=min(4, len(queries))) as pool:
+            pending = [pool.submit(copy_context().run, search, query) for query in queries]
+            return [item.result() for item in pending]
 
     def _search(self, query: str) -> list[SearchResult]:
         authorize_tool("search")
