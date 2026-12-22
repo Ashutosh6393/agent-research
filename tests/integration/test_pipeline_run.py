@@ -213,3 +213,99 @@ def test_page_instruction_cannot_add_a_tool_call(owned_store):
     assert result.outcome == "completed"
     assert (model.calls, search.calls, extractor.calls) == (2, 1, 1)
     assert result.report is not None and "run more searches" not in result.report.data.model_dump_json()
+
+
+def test_missing_cause_gets_one_targeted_follow_up(owned_store):
+    from scripts.run_research_offline import run_demo
+
+    _, store, owner, job = owned_store
+    output = run_demo(store, owner, job, case="rail-follow-up")
+    saved = store.read_report(owner, job, 1)
+    assert "Track repairs caused the closure." in output
+    assert len(saved.data.sources) == 2
+    stored_job = store.get_job(owner, job)
+    assert stored_job.execution is not None and stored_job.execution.iteration_count == 2
+    plan = store.read_plan(owner, job, 1)
+    assert {entry.query.query: entry.query.subquestion_id for entry in store.list_searches(owner, job, plan.id)} == {
+        "rail service notice": "q1", "rail maintenance notice": "q2",
+    }
+    assert all(item.relevance_score == 1 and item.credibility_score == 1
+               for item in store.list_evidence(owner, job))
+
+
+def test_conflicting_dates_keep_both_saved_citations(owned_store):
+    from scripts.run_research_offline import run_demo
+
+    engine, store, owner, job = owned_store
+    output = run_demo(store, owner, job, case="rail-conflict")
+    saved = ResearchStore(create_session_factory(engine)).read_report(owner, job, 1)
+    assert "May 3" in output and "May 4" in output
+    assert not saved.data.key_findings
+    assert saved.format_version == 2
+    assert len(saved.data.disagreements) == 1 and len(saved.data.sources) == 2
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT count(*) FROM report_citations")) == 2
+
+
+@pytest.mark.parametrize(
+    ("iterations", "budget"),
+    [(1, Decimal("0.50")), (3, Decimal("0.20"))],
+)
+def test_follow_up_stops_at_round_or_budget_limit(owned_store, iterations, budget):
+    from scripts.run_research_offline import run_demo
+
+    _, store, owner, _ = owned_store
+    job = store.create_job(owner, ResearchRequest(query="When and why did it stop?", max_iterations=iterations,
+                                                   max_budget_usd=budget))
+    output = run_demo(store, owner, job.id, case="rail-follow-up")
+    assert "Service stopped on May 3." in output
+    assert "Track repairs caused the closure." not in output
+    loaded = store.get_job(owner, job.id)
+    assert loaded.status == "partial"
+    assert loaded.execution is not None and loaded.execution.iteration_count == loaded.execution.search_count == 1
+
+
+def test_follow_up_can_recover_from_a_failed_first_search(owned_store):
+    from scripts.run_research_offline import FixedQualityModel
+
+    from agent_research.llm.openai import OpenAIModelProvider
+    from agent_research.research.services.run import run_research
+    from agent_research.tools.search.tavily import SearchFailure
+
+    _, store, owner, job = owned_store
+    now = datetime(2025, 5, 4, tzinfo=timezone.utc)
+    model = OpenAIModelProvider(client=FixedQualityModel("rail-follow-up"))
+
+    class Search:
+        def search(self, query):
+            if query == "rail service notice":
+                raise SearchFailure("search_provider_failed")
+            return [SearchResult.model_validate({
+                "title": "Maintenance notice", "url": "https://rail.example/maintenance",
+                "snippet": "", "provider": "fixture", "retrieved_at": now,
+            })]
+
+    class Reader:
+        def extract(self, result):
+            return Source(canonical_url=result.url, title=result.title, retrieval_timestamp=now,
+                          extraction_status="success", extracted_content="Track repairs caused the closure.",
+                          content_hash="repair-notice")
+
+    result = run_research(owner, job, store=store, model=model, search=Search(), extractor=Reader(),
+                          quality_review=model)
+    assert result.outcome == "partial"
+    assert result.report is not None
+    assert result.report.data.key_findings[0].statement == "Track repairs caused the closure."
+
+
+def test_dispute_is_visible_in_the_summary_and_comparison(owned_store):
+    from scripts.run_research_offline import run_demo
+
+    _, store, owner, job = owned_store
+    run_demo(store, owner, job, case="rail-conflict")
+    report = store.read_report(owner, job, 1).data
+    assert "Sources disagree" in report.executive_summary
+    assert "May 3" not in report.executive_summary and "May 4" not in report.executive_summary
+    assert [row[1] for row in report.comparison_tables[0].rows] == [
+        "Service stopped on May 3.", "Service stopped on May 4.",
+    ]

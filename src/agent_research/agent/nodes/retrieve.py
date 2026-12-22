@@ -10,6 +10,9 @@ from agent_research.tools.extraction.reader import ExtractionFailure
 from agent_research.tools.search.normalize import clean_query, clean_url
 from agent_research.tools.search.tavily import SearchFailure
 
+from .quality import normalized
+
+
 class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
                  extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float]):
@@ -22,28 +25,42 @@ class Retrieval:
         self.time_left = time_left
         self.search_count = 0
         self.extraction_count = 0
+        self.rounds = 0
+        self.successful_searches = 0
+        self.tried: set[str] = set()
+        self.content_by_url: dict[str, str] = {}
+        self.source_by_content: dict[str, Source] = {}
+        self.evidence_by_content: dict[str, list[Evidence]] = {}
+        self.excerpt_chars_left = 12_000
 
     def find(self, state: ResearchState) -> dict:
         plan = ResearchPlan.model_validate(state["plan"])
-        groups: dict[str, list[str]] = {}
+        groups: dict[str, tuple[str, list[str]]] = {}
         hits: dict[str, SearchHit] = {}
         issues = list(state["issues"])
-        for item in plan.search_queries:
+        queries = [PlannedQuery.model_validate(row) for row in state["queries"]] if "queries" in state else plan.search_queries
+        for item in queries:
             query = clean_query(item.query)
             if query is None:
                 issues.append("invalid_search_query")
                 continue
-            questions = groups.setdefault(query, [])
+            key = normalized(query)
+            if key in self.tried:
+                continue
+            _, questions = groups.setdefault(key, (query, []))
             if item.subquestion_id not in questions:
                 questions.append(item.subquestion_id)
         if not groups:
             return {"hits": [], "issues": issues + ["no_usable_query"]}
 
-        if len(groups) > self.limits.searches:
+        available = self.limits.searches - self.search_count
+        if len(groups) > available:
             issues.append("search_limit")
-        successful = 0
-        for query, questions in list(groups.items())[:self.limits.searches]:
+        if available > 0:
+            self.rounds += 1
+        for key, (query, questions) in list(groups.items())[:available]:
             remaining = self.time_left()
+            self.tried.add(key)
             self.search_count += 1
             try:
                 bounded = getattr(self.search, "search_with_timeout", None)
@@ -52,7 +69,7 @@ class Retrieval:
                 issues.append(str(error))
                 continue
             self.time_left()
-            successful += 1
+            self.successful_searches += 1
             usable = []
             for item in results:
                 result = SearchResult.model_validate(item)
@@ -66,23 +83,33 @@ class Retrieval:
             for question in questions:
                 self.store.record_search(self.owner, self.job, UUID(state["plan_id"]),
                                          PlannedQuery(query=query, subquestion_id=question), usable)
-        if not successful:
+        if not self.successful_searches:
             issues.append("all_searches_failed")
-        elif not hits:
-            issues.append("no_search_results")
+        else:
+            issues = [issue for issue in issues if issue != "all_searches_failed"]
+            if not hits:
+                issues.append("no_search_results")
+            else:
+                issues = [issue for issue in issues if issue != "no_search_results"]
         return {"hits": list(hits.values()), "issues": issues}
 
     def read(self, state: ResearchState) -> dict:
         issues = list(state["issues"])
-        pages: dict[str, tuple[Source, set[str]]] = {}
-        content_by_url: dict[str, str] = {}
-        hits = state["hits"]
-        if len(hits) > self.limits.pages:
-            issues.append("page_limit")
-        for hit in hits[:self.limits.pages]:
+        changes: dict[str, set[str]] = {}
+        for hit in state["hits"]:
+            result = SearchResult.model_validate(hit["result"])
+            url = clean_url(str(result.url))
+            if url is None:
+                continue
+            known = self.content_by_url.get(url)
+            if known is not None:
+                changes.setdefault(known, set()).update(hit["subquestion_ids"])
+                continue
+            if self.extraction_count >= self.limits.pages:
+                issues.append("page_limit")
+                continue
             remaining = self.time_left()
             self.extraction_count += 1
-            result = SearchResult.model_validate(hit["result"])
             try:
                 bounded = getattr(self.extractor, "extract_with_timeout", None)
                 source = bounded(result, timeout_seconds=remaining) if bounded else self.extractor.extract(result)
@@ -94,23 +121,39 @@ class Retrieval:
             if source.extraction_status != "success" or not source.content_hash:
                 issues.append("no_page_text")
                 continue
-            content_key = content_by_url.setdefault(str(source.canonical_url), source.content_hash)
-            if content_key not in pages:
-                pages[content_key] = (source, set())
-            pages[content_key][1].update(hit["subquestion_ids"])
+            content_key = self.content_by_url.setdefault(str(source.canonical_url), source.content_hash)
+            self.content_by_url[url] = content_key
+            self.source_by_content.setdefault(content_key, source)
+            changes.setdefault(content_key, set()).update(hit["subquestion_ids"])
 
+        plan_id = UUID(state["plan_id"])
         sources = []
-        evidence = []
-        remaining_chars = 12_000
-        for source, questions in pages.values():
+        new_evidence = []
+        updates = []
+        for key, questions in changes.items():
+            if key in self.evidence_by_content:
+                for item in self.evidence_by_content[key]:
+                    combined = sorted(set(item.associated_subquestion_ids) | questions)
+                    if combined != item.associated_subquestion_ids:
+                        item.associated_subquestion_ids = combined
+                        updates.append(item)
+                continue
+            source = self.source_by_content[key]
             sources.append(source)
+            excerpts: list[Evidence] = []
             text = source.extracted_content or ""
             for start in range(0, min(1000, len(text)), 500):
-                size = min(500, remaining_chars)
+                size = min(500, self.excerpt_chars_left)
                 excerpt = text[start:start + size].strip()
                 if excerpt:
-                    evidence.append(Evidence(source_id=source.source_id, content=excerpt,
+                    excerpts.append(Evidence(source_id=source.source_id, content=excerpt,
                                              associated_subquestion_ids=sorted(questions)))
-                    remaining_chars -= len(excerpt)
-        self.store.save_evidence(self.owner, self.job, UUID(state["plan_id"]), sources, evidence)
-        return {"evidence": [item.model_dump(mode="json") for item in evidence], "issues": issues}
+                    self.excerpt_chars_left -= len(excerpt)
+            self.evidence_by_content[key] = excerpts
+            new_evidence.extend(excerpts)
+        if sources:
+            self.store.save_evidence(self.owner, self.job, plan_id, sources, new_evidence)
+        if updates:
+            self.store.update_evidence(self.owner, self.job, plan_id, updates)
+        return {"evidence": [item.model_dump(mode="json") for excerpts in self.evidence_by_content.values()
+                             for item in excerpts], "issues": issues}

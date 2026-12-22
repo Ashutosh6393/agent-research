@@ -7,6 +7,12 @@ RunOutcome = Literal["completed", "partial", "failed", "timed_out"]
 JsonRecord = dict[str, JsonValue]
 
 
+class WorkflowStop(Exception):
+    def __init__(self, code: str, *, outcome: RunOutcome = "failed"):
+        super().__init__(code)
+        self.outcome = outcome
+
+
 class RunLimits(BaseModel):
     seconds: float = Field(default=180, gt=0, le=180)
     searches: int = Field(default=15, ge=1, le=15)
@@ -32,3 +38,6 @@ class ResearchState(TypedDict):
     evidence: NotRequired[list[JsonRecord]]
     draft: NotRequired[JsonRecord]
     report: NotRequired[JsonRecord]
+    queries: NotRequired[list[JsonRecord]]
+    coverage: NotRequired[list[JsonRecord]]
+    disagreements: NotRequired[list[JsonRecord]]

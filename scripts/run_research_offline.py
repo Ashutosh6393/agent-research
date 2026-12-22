@@ -16,6 +16,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
+from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
 from agent_research.db.session import create_session_factory
 from agent_research.llm.openai import OpenAIModelProvider
 from agent_research.research.schemas import ModelUsage, ResearchPlan, ResearchRequest
@@ -26,6 +27,8 @@ from agent_research.tools.search.tavily import create_tavily_provider
 
 ROOT = Path(__file__).resolve().parents[1]
 RAIL_URL = "https://rail.example/service-notice"
+MAINTENANCE_PATH = "/maintenance-notice"
+SECOND_PATH = "/second-notice"
 
 
 class FixedRailModel:
@@ -46,6 +49,49 @@ class FixedRailModel:
                 "confidence": 0.9, "limitations": ["The cause was not established."],
             }]}
         return data, ModelUsage(provider="fixture", model="rail-fixture", attempt=1, cost_usd=Decimal("0.01"))
+
+
+class FixedQualityModel:
+    def __init__(self, case: str):
+        self.case = case
+
+    def invoke_structured(self, task, schema):
+        payload = json.loads(task)
+        if schema is ResearchPlan:
+            data, usage = FixedRailModel().invoke_structured(task, schema)
+            plan = ResearchPlan.model_validate(data)
+            if self.case == "rail-conflict":
+                plan.sub_questions.pop()
+            return plan, usage
+        if schema is EvidenceReview:
+            evidence = payload["evidence"]
+            data = {"assessments": [
+                {"evidence_id": item["evidence_id"], "subquestion_id": question, "relevance": "direct",
+                 "credibility": "firsthand", "origin": payload["sources"][item["source_id"]]["title"]}
+                for item in evidence for question in item["associated_subquestion_ids"]
+            ]}
+            if self.case == "rail-conflict" and len(evidence) >= 2:
+                data["conflicts"] = [{"subquestion_id": "q1", "viewpoints": [
+                    {"evidence_id": item["evidence_id"], "quote": item["content"]} for item in evidence
+                ]}]
+        elif schema is FollowUp:
+            data = {"queries": [{"subquestion_id": key, "query": query}
+                                for key, query in (("q2", "rail maintenance notice"),
+                                                   ("q1", "RAIL  SERVICE NOTICE"))
+                                if key in payload["missing"]]}
+        elif schema is ClaimReviews:
+            evidence = {item["evidence_id"]: item["content"] for item in payload["evidence"]}
+            data = {"reviews": [
+                {"index": index, "verdict": "supported", "citations": [
+                    {"evidence_id": key, "quote": evidence[key]} for key in claim["evidence_ids"]
+                ]} for index, claim in enumerate(payload["claims"])
+            ]}
+        else:
+            data = {"findings": [
+                {"statement": item["content"], "evidence_ids": [item["evidence_id"]], "confidence": 0.9}
+                for item in payload["evidence"]
+            ] if not payload["disagreements"] else []}
+        return data, ModelUsage(provider="fixture", model="rail-quality", attempt=1, cost_usd=Decimal("0.01"))
 
 
 class FixtureParagraphs(HTMLParser):
@@ -73,20 +119,33 @@ def read_fixture(html: str) -> str:
     return " ".join(parser.text)
 
 
-def run_demo(store: ResearchStore, owner: UUID, job: UUID) -> str:
+def run_demo(store: ResearchStore, owner: UUID, job: UUID, *, case: str = "rail-notice") -> str:
     html = (ROOT / "tests" / "fixtures" / "research" / "rail_notice.html").read_bytes()
-    search = create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(
-        lambda _: httpx.Response(200, json={"results": [{
-            "title": "Rail service notice", "url": RAIL_URL, "content": "Service update",
-        }]})
-    ))
+    pages = {
+        "/service-notice": html,
+        MAINTENANCE_PATH: b"<p>Track repairs caused the closure.</p>",
+        SECOND_PATH: b"<p>Service stopped on May 4.</p>",
+    }
+
+    def search_fixture(request: httpx.Request) -> httpx.Response:
+        query = json.loads(request.content)["query"]
+        results = [{"title": "Rail service notice", "url": RAIL_URL}]
+        if query == "rail maintenance notice":
+            results = [{"title": "Maintenance team notice", "url": f"https://rail.example{MAINTENANCE_PATH}"}]
+        elif case == "rail-conflict":
+            results.append({"title": "Station manager notice", "url": f"https://rail.example{SECOND_PATH}"})
+        return httpx.Response(200, json={"results": results})
+
+    search = create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(search_fixture))
     extractor = PageExtractor(
         resolver=lambda _: ["93.184.216.34"], read_text=read_fixture,
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, headers={"Content-Type": "text/html"},
-                                                              content=html)),
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, headers={"Content-Type": "text/html"},
+                                                                    content=pages[request.url.path])),
     )
-    result = run_research(owner, job, store=store, model=OpenAIModelProvider(client=FixedRailModel()),
-                          search=search, extractor=extractor)
+    quality = OpenAIModelProvider(client=FixedQualityModel(case)) if case != "rail-notice" else None
+    model = quality or OpenAIModelProvider(client=FixedRailModel())
+    result = run_research(owner, job, store=store, model=model, search=search, extractor=extractor,
+                          quality_review=quality)
     if result.report is None:
         raise RuntimeError(f"Local report could not be saved: {', '.join(result.issues)}")
     report = store.read_report(owner, job, result.report.version)
@@ -106,6 +165,12 @@ def run_demo(store: ResearchStore, owner: UUID, job: UUID) -> str:
         citations = " ".join(f"[{ref}]" for ref in refs)
         lines.append(f"- {finding.statement} {citations}")
         lines.extend(f"  - {note}" for note in finding.limitations)
+    if data.disagreements:
+        lines.extend(["", "## Disagreements", ""])
+        for conflict in data.disagreements:
+            for side in conflict.viewpoints:
+                refs = sorted({source_order[evidence_ids[key]] for key in side.evidence_ids})
+                lines.append(f"- {side.statement} " + " ".join(f"[{ref}]" for ref in refs))
     lines.extend(["", "## Limits", "", *(f"- {note}" for note in data.limitations), "", "## Sources", ""])
     lines.extend(f"{index}. [{sources[key].title}]({sources[key].canonical_url})"
                  for key, index in source_order.items())
@@ -115,7 +180,7 @@ def run_demo(store: ResearchStore, owner: UUID, job: UUID) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=["rail-notice"], required=True)
+    parser.add_argument("--case", choices=["rail-notice", "rail-follow-up", "rail-conflict"], required=True)
     parser.add_argument("--format", choices=["markdown", "json"], default="markdown")
     args = parser.parse_args()
     address = os.environ.get("AGENT_RESEARCH_TEST_DATABASE_URL")
@@ -139,7 +204,7 @@ def main() -> None:
         store = ResearchStore(create_session_factory(engine))
         job = store.create_job(owner, ResearchRequest(query="What does the rail notice confirm?",
                                                       output_format=args.format))
-        print(run_demo(store, owner, job.id))
+        print(run_demo(store, owner, job.id, case=args.case))
     finally:
         engine.dispose()
         with admin.begin() as connection:

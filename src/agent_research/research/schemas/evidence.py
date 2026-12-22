@@ -64,6 +64,16 @@ class ComparisonTable(ResearchData):
         return self
 
 
+class Viewpoint(ResearchData):
+    statement: NonBlank
+    evidence_ids: Annotated[list[UUID], Field(min_length=1)]
+
+
+class Disagreement(ResearchData):
+    subquestion_id: NonBlank
+    viewpoints: Annotated[list[Viewpoint], Field(min_length=2)]
+
+
 class ResearchReport(ResearchData):
     title: NonBlank
     executive_summary: NonBlank
@@ -73,3 +83,4 @@ class ResearchReport(ResearchData):
     limitations: list[NonBlank] = Field(default_factory=list)
     sources: list[UUID]
     conclusion: NonBlank
+    disagreements: list[Disagreement] = Field(default_factory=list)

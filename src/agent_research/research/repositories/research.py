@@ -161,9 +161,25 @@ class ResearchRepository:
         )
         return [Evidence.model_validate(row.payload) for row in rows]
 
+    def update_evidence(self, plan_id: UUID, evidence: list[Evidence]) -> None:
+        plan = self._plan_by_id(plan_id)
+        question_ids = {question.id for question in plan.sub_questions}
+        for item in evidence:
+            data = Evidence.model_validate(item)
+            row = self.session.scalar(select(EvidenceRow).where(
+                EvidenceRow.id == data.evidence_id, EvidenceRow.job_id == self.job.id,
+            ))
+            if row is None or row.source_id != data.source_id or row.payload["content"] != data.content:
+                raise InvalidResearchLinks("Evidence updates must keep the original source and excerpt")
+            if not question_ids.issuperset(data.associated_subquestion_ids):
+                raise InvalidResearchLinks("Evidence must point to subquestions in the plan")
+            row.payload = data.model_dump(mode="json")
+
     def save_report(self, report: ResearchReport) -> StoredReport:
         data = ResearchReport.model_validate(report)
         citations = {item for claim in data.key_findings for item in claim.evidence_ids}
+        citations.update(item for conflict in data.disagreements for side in conflict.viewpoints
+                         for item in side.evidence_ids)
         links = dict(self.session.execute(select(EvidenceRow.id, EvidenceRow.source_id).where(
             EvidenceRow.job_id == self.job.id, EvidenceRow.id.in_(citations),
         )).tuples().all())
@@ -172,8 +188,9 @@ class ResearchRepository:
         if set(data.sources) != set(links.values()) or len(set(data.sources)) != len(data.sources):
             raise InvalidResearchLinks("Report sources must match the sources of the cited evidence")
         latest = self.session.scalar(select(func.max(ReportRow.version)).where(ReportRow.job_id == self.job.id))
-        row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=DATA_FORMAT_VERSION,
-                        payload=data.model_dump(mode="json"))
+        format_version = 2 if data.disagreements else DATA_FORMAT_VERSION
+        payload = data.model_dump(mode="json", exclude={"disagreements"} if format_version == 1 else None)
+        row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=format_version, payload=payload)
         self.session.add(row)
         self.session.flush()
         self.session.add_all(CitationRow(job_id=self.job.id, report_id=row.id, evidence_id=item) for item in citations)

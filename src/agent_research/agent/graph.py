@@ -16,7 +16,12 @@ def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], 
     graph.add_edge(START, "plan")
     graph.add_edge("plan", "search")
     graph.add_edge("search", "extract")
-    graph.add_conditional_edges("extract", _evidence_route, {"synthesize": "synthesize", "verify": "verify"})
+    if "assess" in steps:
+        graph.add_edge("extract", "assess")
+        graph.add_conditional_edges("assess", _next_quality_step,
+                                    {"search": "search", "synthesize": "synthesize", "verify": "verify"})
+    else:
+        graph.add_conditional_edges("extract", _evidence_route, {"synthesize": "synthesize", "verify": "verify"})
     graph.add_edge("synthesize", "verify")
     graph.add_edge("verify", END)
     return graph.compile()
@@ -24,6 +29,10 @@ def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], 
 
 def _evidence_route(state: ResearchState) -> str:
     return "synthesize" if state["evidence"] else "verify"
+
+
+def _next_quality_step(state: ResearchState) -> str:
+    return "search" if state.get("queries") else _evidence_route(state)
 
 
 def _logged_step(name: str, step: Callable, clock: Callable[[], float]):

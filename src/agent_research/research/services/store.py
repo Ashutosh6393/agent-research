@@ -96,6 +96,10 @@ class ResearchStore:
         with self._owned(owner_id, job_id) as repo:
             return repo.list_evidence()
 
+    def update_evidence(self, owner_id: UUID, job_id: UUID, plan_id: UUID, evidence: list[Evidence]) -> None:
+        with self._owned(owner_id, job_id, write=True) as repo:
+            repo.update_evidence(plan_id, evidence)
+
     def save_report(self, owner_id: UUID, job_id: UUID, report: ResearchReport) -> StoredReport:
         with self._owned(owner_id, job_id, write=True) as repo:
             return repo.save_report(report)
