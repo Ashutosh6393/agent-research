@@ -49,4 +49,4 @@ jobs:
         if: github.event_name != 'pull_request'
         run: uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile full
       - name: Check saved reports from the real workflow
-        run: uv run --offline --locked --no-sync pytest -q tests/unit/test_evaluation.py tests/integration/test_evaluation_run.py
+        run: uv run --offline --locked --no-sync pytest -q tests/unit/test_evaluation.py tests/unit/test_benchmark_gate.py tests/integration/test_evaluation_run.py
