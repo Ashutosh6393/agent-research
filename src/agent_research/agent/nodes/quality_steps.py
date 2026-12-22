@@ -39,6 +39,16 @@ class QualitySteps:
         self.previous: dict[str, Disagreement] = {}
         self.ratings: dict[tuple[UUID, str], Assessment] = {}
 
+    def snapshot(self) -> dict:
+        return {"disagreements": [item.model_dump(mode="json") for item in self.previous.values()],
+                "ratings": [item.model_dump(mode="json") for item in self.ratings.values()]}
+
+    def restore(self, state: dict) -> None:
+        conflicts = [Disagreement.model_validate(row) for row in state["disagreements"]]
+        assessments = [Assessment.model_validate(row) for row in state["ratings"]]
+        self.previous = {row.subquestion_id: row for row in conflicts}
+        self.ratings = {(row.evidence_id, row.subquestion_id): row for row in assessments}
+
     def assess(self, state: ResearchState) -> dict:
         plan = ResearchPlan.model_validate(state["plan"])
         questions = {item.id: item.question for item in plan.sub_questions}

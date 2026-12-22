@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from agent_research.config import Settings
 
-SCHEMA_REVISION = "0003_research_recovery"
+SCHEMA_REVISION = "0004_graph_progress"
 
 
 def create_database_engine(settings: Settings) -> Engine:

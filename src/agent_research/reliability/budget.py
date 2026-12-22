@@ -30,3 +30,10 @@ class RunBudget:
         if actual is not None and actual > current:
             self.reserved += actual - current
             self._attempts[attempt] = actual
+
+    def snapshot(self) -> list[str]:
+        return [str(amount) for amount in self._attempts.values()]
+
+    def restore(self, amounts: list[str]) -> None:
+        self._attempts = {attempt: Decimal(amount) for attempt, amount in enumerate(amounts, 1)}
+        self.reserved = sum(self._attempts.values(), Decimal(0))

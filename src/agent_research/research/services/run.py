@@ -1,24 +1,29 @@
 import json
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from time import monotonic
 from uuid import UUID, uuid4
 
+from langchain_core.runnables import RunnableConfig
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from agent_research.agent.graph import build_graph
+from agent_research.agent.checkpoints import PostgresProgress
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, WorkflowStop
 from agent_research.llm.portkey import create_portkey_router
-from agent_research.llm.router import ModelRouter, RouteEvent
+from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
 from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.reliability.budget import RunBudget
 from agent_research.reliability.errors import FailureCode, ProviderFailure
+from agent_research.reliability.effects import ReplayExtractor, ReplayModel, ReplaySearch, ReplayStore, RunEffects
+from agent_research.reliability.journal import RecoverableInterruption, StaleClaim, UncertainAttempt
 from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
@@ -59,6 +64,20 @@ class ModelCalls:
         self.physical_attempts = 0
         self.retry_count = 0
         self.fallback_count = 0
+
+    def snapshot(self) -> dict:
+        return {"attempts": self.attempts, "physical_attempts": self.physical_attempts,
+                "reserved": str(self.reserved), "retry_count": self.retry_count, "fallback_count": self.fallback_count,
+                "usage": [row.model_dump(mode="json") for row in self.usage],
+                "router_budget": self.router_budget.snapshot() if self.router_budget is not None else []}
+
+    def restore(self, state: dict) -> None:
+        self.attempts, self.physical_attempts = state["attempts"], state["physical_attempts"]
+        self.retry_count, self.fallback_count = state["retry_count"], state["fallback_count"]
+        self.reserved = Decimal(state["reserved"])
+        self.usage = [ModelUsage.model_validate(row) for row in state["usage"]]
+        if self.router_budget is not None:
+            self.router_budget.restore(state["router_budget"])
 
     def record_routed_event(self, event: RouteEvent) -> None:
         if event.kind != "failure":
@@ -128,6 +147,11 @@ class ModelCalls:
                 data, usage = model.generate_structured(task, schema)
         except ValidationError:
             raise WorkflowStop("invalid_model_reply") from None
+        except (StaleClaim, UncertainAttempt, RecoverableInterruption):
+            raise
+        except ProviderFailure as error:
+            outcome: RunOutcome = "canceled" if error.code == FailureCode.CANCELLED else "failed"
+            raise WorkflowStop(error.code.value, outcome=outcome) from None
         except Exception:
             raise WorkflowStop("model_provider_failed") from None
         usage = ModelUsage.model_validate(usage).model_copy(update={"attempt": self.attempts})
@@ -194,9 +218,13 @@ def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls,
 def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: SearchProvider,
                  extractor: ContentExtractor, model: StructuredModelProvider | None = None, limits: RunLimits | None = None,
                  clock: Callable[[], float] = monotonic,
-                 quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None) -> RunResult:
+                 quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None,
+                 managed: RunEffects | None = None, interrupt_before: list[str] | None = None) -> RunResult:
     job = store.get_job(owner_id, job_id)
-    if job.request is None or job.status != "queued":
+    if job.request is None or job.status != ("running" if managed else "queued"):
+        raise RunNotAvailable("job_not_available")
+    if managed and (managed.claim.owner_id != owner_id or managed.claim.job_id != job_id
+                    or job.execution is None or job.execution.execution_id != managed.claim.execution_id):
         raise RunNotAvailable("job_not_available")
     request = ResearchRequest.model_validate(job.request)
     settings = store.settings
@@ -217,9 +245,31 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             "seconds": min(limits.seconds, settings.run_timeout_seconds),
             "searches": min(limits.searches, settings.max_searches), "pages": min(limits.pages, settings.max_pages),
         })
-    start = ExecutionMetadata(execution_id=uuid4(), started_at=datetime.now(timezone.utc), execution_status="running")
-    deadline = clock() + limits.seconds
-    store.start_run(owner_id, job_id, start)
+    if managed:
+        start = job.execution
+        if start is None:
+            raise RunNotAvailable("job_not_available")
+        remaining = (managed.claim.deadline - datetime.now(timezone.utc)).total_seconds()
+        store = ReplayStore(managed)
+        search, extractor = ReplaySearch(managed, search), ReplayExtractor(managed, extractor)
+        if router:
+            def wrap_route(route: ModelRoute) -> ModelRoute:
+                return replace(route, client=ReplayModel(managed, route.client, route.provider, route.estimate))
+
+            router = ModelRouter(primary=wrap_route(router.primary),
+                                 backup=wrap_route(router.backup) if router.backup else None,
+                                 breaker=router.breaker, retry=router.retry, on_event=router.on_event)
+        else:
+            def estimate(task: str, tokens: int) -> Decimal | None:
+                estimator = getattr(model, "estimate_cost", None)
+                return estimator(task, tokens) if estimator else limits.estimated_call_cost
+
+            router = ModelRouter(primary=ModelRoute("primary", ReplayModel(managed, model, "primary", estimate), estimate))
+        deadline = clock() + min(limits.seconds, remaining)
+    else:
+        start = ExecutionMetadata(execution_id=uuid4(), started_at=datetime.now(timezone.utc), execution_status="running")
+        deadline = clock() + limits.seconds
+        store.start_run(owner_id, job_id, start)
 
     def time_left() -> float:
         remaining = deadline - clock()
@@ -238,13 +288,49 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     try:
         steps = {"plan": calls.plan, "search": retrieval.find, "extract": retrieval.read,
                  "synthesize": calls.synthesize, "verify": verify}
+        quality = None
         if quality_review is not None:
             # Plan, synthesis, final review, one review per round, and follow-ups between rounds.
             calls.max_calls = 2 + 2 * request.max_iterations
             quality = QualitySteps(quality_review, calls, retrieval)
             steps.update(assess=quality.assess, synthesize=quality.synthesize, verify=quality.verify)
-        graph = build_graph(steps, clock)
-        result = graph.invoke(state, {"recursion_limit": 16})
+        if managed:
+            def restore(runtime: dict) -> None:
+                calls.restore(runtime["calls"])
+                retrieval.restore(runtime["retrieval"])
+                if quality is not None:
+                    quality.restore(runtime["quality"])
+
+            def wrap(name: str, step: Callable[[ResearchState], dict]) -> Callable[[ResearchState], dict]:
+                def invoke(current: ResearchState) -> dict:
+                    runtime = current.get("runtime")
+                    if runtime is not None:
+                        restore(runtime)
+                    sequence = current.get("sequence", 0)
+                    managed.begin_node(name, sequence)
+                    output = step(current)
+                    return {**output, "sequence": sequence + 1, "runtime": {
+                        "calls": calls.snapshot(), "retrieval": retrieval.snapshot(),
+                        "quality": quality.snapshot() if quality is not None else {},
+                    }}
+                return invoke
+
+            saver = PostgresProgress(managed.journal, managed.claim)
+            graph = build_graph({name: wrap(name, step) for name, step in steps.items()}, clock,
+                                checkpointer=saver, interrupt_before=interrupt_before)
+            config: RunnableConfig = {"configurable": {"thread_id": str(start.execution_id)}, "recursion_limit": 16}
+            if saver.get_tuple(config) is None:
+                result = graph.invoke(state, config, durability="sync")
+            else:
+                saved = graph.get_state(config)
+                result = graph.invoke(None, config, durability="sync") if saved.next else saved.values
+            if graph.get_state(config).next:
+                raise RecoverableInterruption()
+            if "runtime" in result:
+                restore(result["runtime"])
+        else:
+            graph = build_graph(steps, clock)
+            result = graph.invoke(state, {"recursion_limit": 16})
         time_left()
         issues = list(dict.fromkeys(result["issues"]))
         outcome: RunOutcome = "partial" if issues else "completed"
@@ -254,14 +340,25 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             report = ResearchReport.model_validate(result["report"])
     except WorkflowStop as error:
         outcome, issues = error.outcome, [str(error)]
+    except (StaleClaim, RecoverableInterruption):
+        raise
+    except UncertainAttempt:
+        outcome, issues = "failed", ["model_attempt_uncertain"]
+    except ProviderFailure as error:
+        outcome, issues = "canceled" if error.code == FailureCode.CANCELLED else "failed", [error.code.value]
     except SQLAlchemyError:
+        if managed:
+            raise RecoverableInterruption() from None
         outcome, issues = "failed", ["storage_error"]
     except Exception:
         outcome, issues = "failed", ["workflow_error"]
     execution = _execution(start, outcome, calls, retrieval)
     try:
-        stored = store.finish_run(owner_id, job_id, execution, report)
+        stored = (managed.journal.finish_with_metadata(managed.claim, outcome, report, execution) if managed
+                  else store.finish_run(owner_id, job_id, execution, report))
     except SQLAlchemyError:
+        if managed:
+            raise RecoverableInterruption() from None
         outcome, issues, stored = "failed", ["storage_error"], None
         try:
             store.finish_run(owner_id, job_id, _execution(start, outcome, calls, retrieval), None)

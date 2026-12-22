@@ -8,6 +8,7 @@ from pydantic import BaseModel, ValidationError
 from agent_research.reliability.breaker import Breaker, ProviderBreaker
 from agent_research.reliability.budget import ModelBudget
 from agent_research.reliability.errors import TRANSIENT, FailureCode, ProviderFailure
+from agent_research.reliability.journal import RecoverableInterruption, StaleClaim, UncertainAttempt
 from agent_research.reliability.retry import RetryPolicy
 from agent_research.research.interfaces import StructuredModelProvider
 from agent_research.research.schemas import ModelUsage
@@ -84,6 +85,9 @@ class ModelRouter:
                     failure = error
                 except TimeoutError:
                     failure = ProviderFailure(FailureCode.TIMEOUT, operation="model", provider=route.provider)
+                except (StaleClaim, UncertainAttempt, RecoverableInterruption):
+                    self.breaker.release(route.provider)
+                    raise
                 except Exception:
                     failure = ProviderFailure(FailureCode.UNKNOWN, operation="model", provider=route.provider)
                 else:

@@ -119,7 +119,7 @@ def read_fixture(html: str) -> str:
     return " ".join(parser.text)
 
 
-def run_demo(store: ResearchStore, owner: UUID, job: UUID, *, case: str = "rail-notice") -> str:
+def fixed_rail_providers(case: str = "rail-notice"):
     html = (ROOT / "tests" / "fixtures" / "research" / "rail_notice.html").read_bytes()
     pages = {
         "/service-notice": html,
@@ -144,6 +144,11 @@ def run_demo(store: ResearchStore, owner: UUID, job: UUID, *, case: str = "rail-
     )
     quality = OpenAIModelProvider(client=FixedQualityModel(case)) if case != "rail-notice" else None
     model = quality or OpenAIModelProvider(client=FixedRailModel())
+    return model, search, extractor, quality
+
+
+def run_demo(store: ResearchStore, owner: UUID, job: UUID, *, case: str = "rail-notice") -> str:
+    model, search, extractor, quality = fixed_rail_providers(case)
     result = run_research(owner, job, store=store, model=model, search=search, extractor=extractor,
                           quality_review=quality)
     if result.report is None:

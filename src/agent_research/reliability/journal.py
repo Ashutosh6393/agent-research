@@ -6,7 +6,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from agent_research.agent.state import JsonRecord
@@ -33,6 +33,10 @@ class StaleClaim(ValueError):
 
 class UncertainAttempt(ValueError):
     pass
+
+
+class RecoverableInterruption(Exception):
+    """A fresh worker can resume this execution."""
 
 
 @dataclass(frozen=True)
@@ -77,28 +81,46 @@ class ExecutionJournal:
             raise JobNotFound()
         return row
 
+    def claim_next(self, *, lease: timedelta = timedelta(seconds=60)) -> RunClaim | None:
+        if lease <= timedelta(0):
+            raise ValueError("Claim lease must be positive")
+        while True:
+            with self.store.sessions.begin() as session:
+                now = _db_time(session)
+                row = session.scalar(select(RunRow).where(
+                    RunRow.terminal.is_(False),
+                    or_(RunRow.lease_until.is_(None), RunRow.lease_until <= now),
+                ).order_by(RunRow.lease_until.asc().nulls_first(), RunRow.job_id).limit(1).with_for_update(skip_locked=True))
+                if row is None:
+                    return None
+                claim = self._claim_row(session, row, now, lease)
+                if claim is not None:
+                    return claim
+
     def claim(self, owner: UUID, job: UUID, *, lease: timedelta = timedelta(seconds=30)) -> RunClaim | None:
         if lease <= timedelta(0):
             raise ValueError("Claim lease must be positive")
         with self.store.sessions.begin() as session:
             row = self._row(session, owner, job)
             now = _db_time(session)
-            if row.terminal or (row.lease_until is not None and row.lease_until > now):
-                return None
-            repo = ResearchRepository(session, owner, job, lock=True)
-            deadline = row.deadline
-            if deadline is None:
-                settings = self.store.settings
-                deadline = now + timedelta(seconds=settings.run_timeout_seconds if settings else 180)
-                row.deadline = deadline
-                repo.save_execution(ExecutionMetadata(execution_id=row.id, started_at=now,
-                                                      execution_status="running"))
-            if row.cancel_requested or deadline <= now:
-                self._finish(row, repo, now, "canceled" if row.cancel_requested else "timed_out", None)
-                return None
-            row.generation += 1
-            row.lease_until = min(now + lease, deadline)
-            return RunClaim(owner, job, row.id, row.generation, deadline)
+            return self._claim_row(session, row, now, lease)
+
+    def _claim_row(self, session: Session, row: RunRow, now: datetime, lease: timedelta) -> RunClaim | None:
+        if row.terminal or (row.lease_until is not None and row.lease_until > now):
+            return None
+        repo = ResearchRepository(session, row.owner_id, row.job_id, lock=True)
+        deadline = row.deadline
+        if deadline is None:
+            settings = self.store.settings
+            deadline = now + timedelta(seconds=settings.run_timeout_seconds if settings else 180)
+            row.deadline = deadline
+            repo.save_execution(ExecutionMetadata(execution_id=row.id, started_at=now, execution_status="running"))
+        if row.cancel_requested or deadline <= now:
+            self._finish(row, repo, now, "canceled" if row.cancel_requested else "timed_out", None)
+            return None
+        row.generation += 1
+        row.lease_until = min(now + lease, deadline)
+        return RunClaim(row.owner_id, row.job_id, row.id, row.generation, deadline)
 
     def is_terminal(self, owner: UUID, job: UUID) -> bool:
         with self.store.sessions.begin() as session:
@@ -124,6 +146,9 @@ class ExecutionJournal:
                 return False
             row.lease_until = min(now + lease, claim.deadline)
             return True
+
+    def checkpoint_access(self, session: Session, claim: RunClaim) -> None:
+        self._check(session, claim)
 
     def cancel(self, owner: UUID, job: UUID) -> None:
         with self.store.sessions.begin() as session:
@@ -199,18 +224,23 @@ class ExecutionJournal:
             raise ProviderFailure(FailureCode.CANCELLED, operation="model", provider=provider)
 
     def finish(self, claim: RunClaim, status: Terminal, report: ResearchReport | None) -> StoredReport | None:
+        return self.finish_with_metadata(claim, status, report, None)
+
+    def finish_with_metadata(self, claim: RunClaim, status: Terminal, report: ResearchReport | None,
+                             metadata: ExecutionMetadata | None) -> StoredReport | None:
         with self.store.sessions.begin() as session:
             row, now = self._check(session, claim, allow_terminal=True)
             repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
             if row.terminal:
                 return repo.read_report(row.report_version) if row.report_version is not None else None
-            return self._finish(row, repo, now, "canceled" if row.cancel_requested else status, report)
+            return self._finish(row, repo, now, "canceled" if row.cancel_requested else status, report, metadata)
 
     @staticmethod
     def _finish(row: RunRow, repo: ResearchRepository, now: datetime,
-                status: Terminal, report: ResearchReport | None) -> StoredReport | None:
-        execution = repo.get_job().execution
-        if execution is None:
+                status: Terminal, report: ResearchReport | None,
+                metadata: ExecutionMetadata | None = None) -> StoredReport | None:
+        execution = metadata or repo.get_job().execution
+        if execution is None or execution.execution_id != row.id:
             raise ValueError("Execution was not started")
         saved = repo.save_report(report) if report is not None and status in {"completed", "partial"} else None
         repo.save_execution(execution.model_copy(update={"execution_status": status, "completed_at": now}))

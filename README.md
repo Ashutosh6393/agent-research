@@ -12,7 +12,7 @@ Phase 3 adds an offline research workflow. It runs one round of planning, search
 
 Phase 4 adds evidence checks and follow-up searches. It can save both sides of a dispute and leave unsupported claims out of the report.
 
-Phase 5 adds offline checks for retries, backup routing, and worker recovery. The worker tests use a fake queue. The real queue and durable LangGraph progress store are still pending.
+Phase 5 adds retries, backup routing, and worker recovery. PostgreSQL holds queued jobs and saved LangGraph progress. A new worker can resume the same job after the old worker stops.
 
 ## Model gateway
 
@@ -64,13 +64,13 @@ uv run --offline --locked python -m scripts.run_research_offline --case rail-con
 
 The first finds a separate notice about the cause. The second keeps both dates and cites both notices.
 
-With the same local test database ready, run the worker restart example.
+With the same local test database ready, run the two-process worker restart example.
 
 ```powershell
-uv run --offline --locked pytest -q tests/integration/test_job_recovery.py::test_fresh_worker_resumes_without_repeating_saved_search
+uv run --offline --locked python -m scripts.run_recovery_offline --case restart-after-search
 ```
 
-It restarts the test worker after saving a search. The new worker reads that result and saves one report.
+The first worker stops after saving a search. A second process reads the saved progress and writes one cited report. The example uses fixed replies and clears its temporary tables.
 
 ## Target architecture
 
@@ -104,4 +104,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-The remaining Phase 5 work is the job queue and PostgreSQL storage for LangGraph progress. See `implementations/05-reliability/` for the design and offline results.
+Phase 6 adds stronger safety checks for inputs, retrieved pages, and reports. See `implementations/05-reliability/` for the Phase 5 design and offline results.

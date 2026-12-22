@@ -6,6 +6,7 @@ from uuid import UUID
 from agent_research.agent.state import JsonRecord
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.reliability.journal import ExecutionJournal, RunClaim, StaleClaim, Terminal, UncertainAttempt
+from agent_research.reliability.journal import RecoverableInterruption as RecoverableInterruption
 from agent_research.research.repositories import ResearchRepository
 from agent_research.research.schemas import ResearchReport
 
@@ -20,10 +21,6 @@ class WorkQueue(Protocol):
     def take(self) -> Delivery | None: ...
     def acknowledge(self, delivery: Delivery) -> None: ...
     def defer(self, delivery: Delivery) -> None: ...
-
-
-class RecoverableInterruption(Exception):
-    """The dispatched job can be picked up again after the lease expires."""
 
 
 TERMINAL_FAILURES: dict[FailureCode, Terminal] = {

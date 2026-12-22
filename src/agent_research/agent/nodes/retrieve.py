@@ -38,6 +38,35 @@ class Retrieval:
         self.evidence_by_content: dict[str, list[Evidence]] = {}
         self.excerpt_chars_left = 12_000
 
+    def snapshot(self) -> dict:
+        return {
+            "search_count": self.search_count, "extraction_count": self.extraction_count,
+            "rounds": self.rounds, "successful_searches": self.successful_searches, "retry_count": self.retry_count,
+            "tried": sorted(self.tried), "content_by_url": self.content_by_url,
+            "sources": {key: str(source.source_id) for key, source in self.source_by_content.items()},
+            "evidence": {key: [item.model_dump(mode="json") for item in items]
+                         for key, items in self.evidence_by_content.items()},
+            "excerpt_chars_left": self.excerpt_chars_left,
+        }
+
+    def restore(self, state: dict) -> None:
+        self.search_count = state["search_count"]
+        self.extraction_count = state["extraction_count"]
+        self.rounds = state["rounds"]
+        self.successful_searches = state["successful_searches"]
+        self.retry_count = state["retry_count"]
+        self.tried = set(state["tried"])
+        self.content_by_url = dict(state["content_by_url"])
+        source_ids = state["sources"]
+        if source_ids:
+            saved = {str(item.source_id): item for item in self.store.list_sources(self.owner, self.job)}
+            self.source_by_content = {key: saved[source_id] for key, source_id in source_ids.items()}
+        else:
+            self.source_by_content.clear()
+        self.evidence_by_content = {key: [Evidence.model_validate(item) for item in rows]
+                                    for key, rows in state["evidence"].items()}
+        self.excerpt_chars_left = state["excerpt_chars_left"]
+
     def find(self, state: ResearchState) -> dict:
         plan = ResearchPlan.model_validate(state["plan"])
         groups: dict[str, tuple[str, list[str]]] = {}
