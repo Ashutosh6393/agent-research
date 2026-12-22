@@ -1,0 +1,59 @@
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from importlib import import_module
+from typing import ContextManager, cast
+
+from fastapi import FastAPI
+
+from agent_research.api.routes.research import Authenticate
+from agent_research.config import Settings
+from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
+from agent_research.main import create_app
+
+
+def _factory(spec: str, name: str) -> Callable[..., object]:
+    module, separator, attribute = spec.partition(":")
+    if separator and module and attribute:
+        try:
+            factory = getattr(import_module(module), attribute)
+            if callable(factory):
+                return factory
+        except (ImportError, AttributeError):
+            pass
+    raise ValueError(f"{name} must name an installed module:factory")
+
+
+def create_service(*, settings: Settings | None = None) -> FastAPI:
+    settings = settings if settings is not None else Settings(_env_file=None)  # type: ignore[unexpected-keyword]
+    if settings.environment != "production":
+        return create_app(settings=settings)
+
+    if not settings.auth_factory:
+        raise ValueError("AGENT_RESEARCH_AUTH_FACTORY is required")
+    if not settings.redis_factory:
+        raise ValueError("AGENT_RESEARCH_REDIS_FACTORY is required")
+    if not settings.redis_url:
+        raise ValueError("AGENT_RESEARCH_REDIS_URL is required")
+
+    authenticate = cast(Authenticate, _factory(settings.auth_factory, "AGENT_RESEARCH_AUTH_FACTORY")())
+    redis_context = cast(ContextManager[RedisEval], _factory(settings.redis_factory, "AGENT_RESEARCH_REDIS_FACTORY")(
+        settings.redis_url, settings.database_timeout_seconds,
+    ))
+    if not callable(authenticate):
+        raise ValueError("AGENT_RESEARCH_AUTH_FACTORY must return a caller check")
+    app = create_app(settings=settings, authenticate=authenticate)
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(active_app):
+        async with original(active_app):
+            with redis_context as evaluate:
+                if not callable(evaluate):
+                    raise ValueError("AGENT_RESEARCH_REDIS_FACTORY must provide a Redis evaluator")
+                active_app.state.submission_limit = RedisSubmissionLimit(
+                    evaluate, limit=settings.submission_limit_per_minute,
+                )
+                yield
+
+    app.router.lifespan_context = lifespan
+    return app

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     environment: Literal["development", "test", "production"] = "development"
     database_url: SecretStr | None = None
     database_timeout_seconds: int = Field(default=3, ge=2, le=10)
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=0, ge=0, le=50)
     max_query_length: int = Field(default=MAX_QUERY_LENGTH, ge=1, le=MAX_QUERY_LENGTH)
     max_iterations: int = Field(default=MAX_ITERATIONS, ge=1, le=MAX_ITERATIONS)
     max_budget_usd: Decimal = Field(default=MAX_BUDGET_USD, gt=Decimal(0), le=MAX_BUDGET_USD)
@@ -33,6 +35,10 @@ class Settings(BaseSettings):
     portkey_xai_model: str | None = None
     portkey_openai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
     portkey_xai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
+    tavily_api_key: SecretStr | None = None
+    auth_factory: str | None = None
+    redis_factory: str | None = None
+    redis_url: SecretStr | None = None
 
     @field_validator("database_url")
     @classmethod

@@ -18,6 +18,8 @@ def create_database_engine(settings: Settings) -> Engine:
         url,
         connect_args={"connect_timeout": timeout, "options": f"{options} -c statement_timeout={timeout * 1000}".strip()},
         pool_timeout=timeout,
+        pool_size=settings.database_pool_size,
+        max_overflow=settings.database_max_overflow,
         pool_pre_ping=True,
         hide_parameters=True,
     )
