@@ -61,6 +61,39 @@ def test_metrics_show_one_completion_with_no_job_labels(owned_store):
     assert str(job) not in data.model_dump_json()
 
 
+def test_provider_cost_metrics_keep_unknown_charges_separate(owned_store):
+    from decimal import Decimal
+
+    from agent_research.llm.router import ModelRoute, ModelRouter
+    from agent_research.observability.metrics import read_research_metrics
+    from agent_research.reliability.errors import FailureCode, ProviderFailure
+    from agent_research.reliability.journal import ExecutionJournal
+    from agent_research.research.schemas import ResearchRequest
+    from agent_research.workers.postgres import PostgresResearchWorker
+
+    _, store, owner, _ = owned_store
+    ExecutionJournal(store).submit(owner, "fallback-cost", ResearchRequest(query="rail"))
+    model, search, extractor = local_providers()
+
+    class Primary:
+        def generate_structured(self, task, schema):
+            if schema.__name__ == "ResearchPlan":
+                raise ProviderFailure(FailureCode.QUOTA, operation="model", provider="openai")
+            return model.generate_structured(task, schema)
+
+    def estimate(_task, _tokens):
+        return Decimal("0.03")
+
+    router = ModelRouter(primary=ModelRoute("openai", Primary(), estimate), backup=ModelRoute("xai", model, estimate))
+    assert PostgresResearchWorker(store, router=router, search=search, extractor=extractor).run_once()
+    metrics = read_research_metrics(store.sessions)
+    assert metrics.fallback_count == 1
+    assert metrics.by_provider["openai"].known_cost_usd == "0.01"
+    assert metrics.by_provider["openai"].unknown_cost_attempts == 1
+    assert metrics.by_provider["xai"].known_cost_usd == "0.01"
+    assert metrics.by_provider["xai"].unknown_cost_attempts == 0
+
+
 def test_metrics_count_successful_tools_and_checked_evidence(owned_store):
     from agent_research.observability.metrics import read_research_metrics
     from agent_research.reliability.journal import ExecutionJournal

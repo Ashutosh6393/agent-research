@@ -2,7 +2,7 @@
 
 import argparse
 import json
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -50,6 +50,7 @@ def main() -> None:
             response = client.post("/api/v1/research", json={"query": "What does the rail notice confirm?"},
                                    headers={"Authorization": "Bearer offline-fixture", "Idempotency-Key": "rail-trace"})
             response.raise_for_status()
+        job = UUID(response.json()["job_id"])
         model, search, extractor, _ = fixed_rail_providers()
         PostgresResearchWorker(store, model=model, search=search, extractor=extractor, observer=first,
                                interrupt_before=["extract"]).run_once()
@@ -60,10 +61,12 @@ def main() -> None:
         workers = [span for span in spans if span.name == "research.worker"]
         traces = {f"{span.context.trace_id:032x}" for span in workers}
         metrics = read_research_metrics(store.sessions)
-        if len(traces) != 1 or len(workers) != 2 or metrics.completed != 1 or metrics.search_attempts != 1:
+        reports = store.list_reports(owner, job)
+        if (len(traces) != 1 or len(workers) != 2 or len(reports) != 1 or not reports[0].data.sources
+                or metrics.search_attempts != 1):
             raise RuntimeError("The demo did not preserve the trace and saved work")
         print(json.dumps({
-            "trace_id": traces.pop(), "worker_claims": len(workers), "reports": metrics.completed,
+            "trace_id": traces.pop(), "worker_claims": len(workers), "reports": len(reports),
             "searches": metrics.search_attempts, "model_records": len(generations),
             "known_cost_usd": metrics.known_cost_usd,
         }, indent=2))

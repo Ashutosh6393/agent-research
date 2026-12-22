@@ -1,7 +1,8 @@
+from collections import defaultdict
 from decimal import Decimal
 
 from opentelemetry.metrics import Observation
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -9,7 +10,13 @@ from agent_research.db.models.recovery import RunAttemptRow, RunRow
 from agent_research.db.models.research import JobRow
 from agent_research.research.schemas import ExecutionMetadata, ModelUsage
 
-from .runtime import Observer
+from .runtime import PROVIDERS, Observer
+
+
+class ProviderMetrics(BaseModel):
+    known_cost_usd: str = "0"
+    unknown_cost_attempts: int = 0
+    attempts: int = 0
 
 
 class ResearchMetrics(BaseModel):
@@ -36,12 +43,14 @@ class ResearchMetrics(BaseModel):
     valid_citations: int = 0
     checked_citations: int = 0
     unsupported_findings: int = 0
+    by_provider: dict[str, ProviderMetrics] = Field(default_factory=dict)
 
 
 def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
     result = ResearchMetrics()
     seconds = []
     known_cost = Decimal(0)
+    provider_costs: dict[str, Decimal] = defaultdict(Decimal)
     with sessions() as session:
         executions = session.scalars(select(JobRow.execution).join(RunRow, RunRow.job_id == JobRow.id).where(
             RunRow.terminal.is_(True), JobRow.execution.is_not(None),
@@ -66,12 +75,19 @@ def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
                 result.valid_citations += quality.valid_citations
                 result.checked_citations += quality.checked_citations
                 result.unsupported_findings += quality.unsupported_findings
-        for cost, raw_usage in session.execute(select(RunAttemptRow.actual, RunAttemptRow.result["usage"])):
+        for provider, cost, raw_usage in session.execute(
+            select(RunAttemptRow.provider, RunAttemptRow.actual, RunAttemptRow.result["usage"]),
+        ):
+            label = provider if provider in PROVIDERS else "other"
+            bucket = result.by_provider.setdefault(label, ProviderMetrics())
+            bucket.attempts += 1
             result.model_attempts += 1
             if cost is None:
                 result.unknown_cost_attempts += 1
+                bucket.unknown_cost_attempts += 1
             else:
                 known_cost += cost
+                provider_costs[label] += cost
             usage = ModelUsage.model_validate(raw_usage) if raw_usage is not None else None
             if usage is None or usage.input_tokens is None or usage.output_tokens is None:
                 result.unknown_token_attempts += 1
@@ -79,6 +95,8 @@ def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
                 result.known_input_tokens += usage.input_tokens or 0
                 result.known_output_tokens += usage.output_tokens or 0
     result.known_cost_usd = format(known_cost.normalize(), "f")
+    for label, bucket in result.by_provider.items():
+        bucket.known_cost_usd = format(provider_costs[label].normalize(), "f")
     result.average_seconds = sum(seconds) / len(seconds) if seconds else None
     return result
 
@@ -94,8 +112,12 @@ def register_research_metrics(recorder: Observer, sessions: sessionmaker[Session
             data = read_research_metrics(sessions)
         except Exception:
             return []
-        return [Observation(float(value), {"measurement": name}) for name, value in data.model_dump().items()
-                if value is not None]
+        totals = [Observation(float(value), {"measurement": name})
+                  for name, value in data.model_dump(exclude={"by_provider"}).items() if value is not None]
+        return totals + [
+            Observation(float(value), {"measurement": name, "provider": provider})
+            for provider, bucket in data.by_provider.items() for name, value in bucket.model_dump().items()
+        ]
 
     # These measurements are snapshots of durable rows, not counts of emitted log events.
     meter.create_observable_gauge("agent_research.durable_snapshot", callbacks=[values])

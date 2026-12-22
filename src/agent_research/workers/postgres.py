@@ -47,10 +47,12 @@ class PostgresResearchWorker:
             try:
                 if parent is None and (link := self.observer.link()) is not None:
                     self.queue.journal.remember_trace(claim, link)
-                result = run_research(claim.owner_id, claim.job_id, store=self.store, model=self.model,
-                                      search=self.search, extractor=self.extractor, router=self.router,
-                                      quality_review=self.quality_review, managed=effects,
-                                      interrupt_before=self.interrupt_before)
+                with self.observer.span("research.run", job_id=claim.job_id, execution_id=claim.execution_id) as run:
+                    result = run_research(claim.owner_id, claim.job_id, store=self.store, model=self.model,
+                                          search=self.search, extractor=self.extractor, router=self.router,
+                                          quality_review=self.quality_review, managed=effects,
+                                          interrupt_before=self.interrupt_before)
+                    run.set(outcome=result.outcome)
             except (StaleClaim, RecoverableInterruption, SQLAlchemyError):
                 # The next worker can recover the run after this claim expires.
                 span.set(outcome="interrupted")

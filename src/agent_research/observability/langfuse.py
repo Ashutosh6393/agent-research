@@ -12,7 +12,8 @@ class LangfuseSink:
         self.send = send
 
     def __call__(self, record: ModelRecord) -> None:
-        metadata = record.model_dump(exclude_none=True, include={"provider", "attempt", "template", "outcome"})
+        metadata = record.model_dump(exclude_none=True, include={"provider", "attempt", "template", "outcome",
+                                                                "duration_ms"})
         payload: dict[str, Any] = {"name": "research-model", "as_type": "generation", "metadata": metadata}
         if record.model is not None:
             payload["model"] = record.model

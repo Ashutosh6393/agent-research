@@ -23,6 +23,7 @@ class ModelRecord(BaseModel):
     model: str | None = None
     template: Template | None = None
     outcome: AttemptOutcome | None = None
+    duration_ms: Count | None = None
 
 
 class ModelRecorder:
@@ -35,7 +36,7 @@ class ModelRecorder:
         model = data.get("model")
         allowed = {
             key: data[key] for key in ("provider", "attempt", "input_tokens", "output_tokens", "cost_usd",
-                                       "template", "outcome") if key in data
+                                       "template", "outcome", "duration_ms") if key in data
         }
         if provider not in ("openai", "xai", "primary", "backup", "fixture"):
             allowed["provider"] = "other"

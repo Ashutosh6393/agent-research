@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from time import perf_counter
 
 from pydantic import BaseModel
 
@@ -20,13 +21,15 @@ def observe_model[Reply: BaseModel](
     with telemetry.span("provider.model", provider=provider, attempt=attempt) as span:
         event: dict[str, object] = {"provider": provider, "attempt": attempt,
                                     "template": TEMPLATES.get(schema.__name__, "other")}
+        started = perf_counter()
         try:
             reply, usage = call()
         except Exception:
-            telemetry.model({**event, "outcome": "failed"})
+            telemetry.model({**event, "outcome": "failed", "duration_ms": round((perf_counter() - started) * 1000)})
             raise
         span.set(outcome="completed")
         telemetry.model({**event, "outcome": "completed", "model": usage.model,
                          "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
-                         "cost_usd": usage.cost_usd}, allowed_model=allowed_model)
+                         "cost_usd": usage.cost_usd, "duration_ms": round((perf_counter() - started) * 1000)},
+                        allowed_model=allowed_model)
         return reply, usage

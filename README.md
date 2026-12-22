@@ -16,6 +16,8 @@ Phase 5 adds retries, backup routing, and worker recovery. PostgreSQL holds queu
 
 Phase 6 adds request size limits, job ownership checks, and limits on which tools can run. A saved report can cite only evidence from its own run.
 
+Phase 7 adds local traces (timed records) and metrics (counts and measurements). They can follow a job through a worker restart without collecting prompts, replies, or keys.
+
 ## Model gateway
 
 Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
@@ -75,6 +77,14 @@ uv run --offline --locked python -m scripts.run_recovery_offline --case restart-
 
 The first worker stops after saving a search. A second process reads the saved progress and writes one cited report. The example uses fixed replies and clears its temporary tables.
 
+Run the offline trace demo with the same database.
+
+```powershell
+uv run --offline --locked python -m scripts.run_observability_offline --case rail-restart
+```
+
+It prints one trace ID, two worker claims, one search, and the known cost. OpenTelemetry keeps the demo records in memory. The demo uses a fake Langfuse receiver. App tracing is off by default. Set `AGENT_RESEARCH_OBSERVABILITY_MODE=offline` to enable local collection.
+
 ## Target architecture
 
 agent-research is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).
@@ -107,4 +117,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-See `implementations/06-security/` for the offline Phase 6 checks. DeepTeam testing needs that package available locally.
+See `implementations/07-observability/` for the offline trace and usage checks. Langfuse and DeepTeam still need local packages for their library tests.
