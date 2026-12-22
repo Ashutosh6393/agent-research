@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from agent_research.config import Settings
 
-SCHEMA_REVISION = "0006_trace_context"
+SCHEMA_REVISION = "0007_evaluation_results"
 
 
 def create_database_engine(settings: Settings) -> Engine:

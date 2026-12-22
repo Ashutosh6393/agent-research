@@ -1,0 +1,52 @@
+name: Offline research evaluation
+
+on:
+  pull_request:
+    paths:
+      - "src/agent_research/**"
+      - "migrations/**"
+      - "scripts/run_evaluation_offline.py"
+      - "tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/evaluation.yml"
+  schedule:
+    - cron: "23 4 * * 1"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  evaluation:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agent_research
+          POSTGRES_PASSWORD: local_test_only
+          POSTGRES_DB: agent_research_test
+        ports:
+          - 55433:5432
+        options: >-
+          --health-cmd "pg_isready -U agent_research -d agent_research_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      AGENT_RESEARCH_TEST_DATABASE_URL: postgresql+psycopg://agent_research:local_test_only@127.0.0.1:55433/agent_research_test
+      AGENT_RESEARCH_OBSERVABILITY_MODE: "off"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - name: Compare the fast baseline
+        if: github.event_name == 'pull_request'
+        run: uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile fast
+      - name: Compare the full baseline
+        if: github.event_name != 'pull_request'
+        run: uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile full
+      - name: Check saved reports from the real workflow
+        run: uv run --offline --locked --no-sync pytest -q tests/unit/test_evaluation.py tests/integration/test_evaluation_run.py

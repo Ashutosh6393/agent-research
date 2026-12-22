@@ -18,6 +18,8 @@ Phase 6 adds request size limits, job ownership checks, and limits on which tool
 
 Phase 7 adds local traces (timed records) and metrics (counts and measurements). They can follow a job through a worker restart without collecting prompts, replies, or keys.
 
+Phase 8 scores research reports for citation support, coverage, source quality, and completeness. PostgreSQL can save scores for an exact report version and its cost.
+
 ## Model gateway
 
 Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
@@ -85,6 +87,21 @@ uv run --offline --locked python -m scripts.run_observability_offline --case rai
 
 It prints one trace ID, two worker claims, one search, and the known cost. OpenTelemetry keeps the demo records in memory. The demo uses a fake Langfuse receiver. App tracing is off by default. Set `AGENT_RESEARCH_OBSERVABILITY_MODE=offline` to enable local collection.
 
+## Check research quality offline
+
+The fast check uses 10 saved examples. The full check uses 50. Both need only the installed packages.
+
+```powershell
+uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile fast
+uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile full
+```
+
+Add `--regression-case rail-gap` to the fast command to remove a required citation in memory. The check reports the broken case and exits with code 1.
+
+Use `--candidates PATH` to score your own local report snapshots. The JSON file maps case IDs to entries with `report`, `evidence`, and `sources`. The check flags missing cases. The bundled examples exercise the scoring rules with fixed data.
+
+DeepEval (a tool for judging report quality) is optional. Local tests use fixed scores to check how the app handles its results. The real package still needs a local install and check.
+
 ## Target architecture
 
 agent-research is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).
@@ -117,4 +134,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-See `implementations/07-observability/` for the offline trace and usage checks. Langfuse and DeepTeam still need local packages for their library tests.
+See `implementations/08-evaluation/` for the test results and saved score details. DeepEval, Langfuse, and DeepTeam still need local packages for their library checks.
