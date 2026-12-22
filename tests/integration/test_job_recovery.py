@@ -263,7 +263,7 @@ def test_completed_business_write_replays_without_creating_a_second_plan(owned_s
         store.read_plan(owner, job, 2)
 
 
-def test_research_uses_portkey_settings_without_direct_model_credentials(owned_store, monkeypatch):
+def test_research_uses_cloudflare_settings_without_direct_model_credentials(owned_store, monkeypatch):
     from pydantic import SecretStr
 
     from agent_research.config import Settings
@@ -272,15 +272,17 @@ def test_research_uses_portkey_settings_without_direct_model_credentials(owned_s
     from test_pipeline_run import local_providers  # type: ignore[missing-import]
 
     _, store, owner, job = owned_store
-    store.settings = Settings(_env_file=None, portkey_api_key=SecretStr("fixture-gateway-key"),
-                              portkey_openai_model="@openai-test/primary", portkey_xai_model="@xai-test/backup",
-                              portkey_openai_max_call_usd=Decimal("0.04"), portkey_xai_max_call_usd=Decimal("0.04"))
+    store.settings = Settings(_env_file=None, cloudflare_api_token=SecretStr("fixture-gateway-key"),
+                              cloudflare_account_id="a" * 32, cloudflare_gateway_id="test-gateway",
+                              cloudflare_openai_model="openai/primary", cloudflare_xai_model="xai/backup",
+                              cloudflare_openai_max_call_usd=Decimal("0.04"),
+                              cloudflare_xai_max_call_usd=Decimal("0.04"))
     model, search, extractor = local_providers()
     attempts = []
 
     class Client:
         def __init__(self, **options):
-            assert options["base_url"] == "https://aigw.portkey.ai/v1"
+            assert options["base_url"] == f"https://api.cloudflare.com/client/v4/accounts/{'a' * 32}/ai/v1"
             assert options["api_key"] == SecretStr("fixture-gateway-key")
             attempts.append(options["model"])
 
@@ -301,8 +303,8 @@ def test_research_uses_portkey_settings_without_direct_model_credentials(owned_s
     monkeypatch.setattr("langchain_openai.ChatOpenAI", Client)
     result = run_research(owner, job, store=store, search=search, extractor=extractor)
     assert result.outcome == "completed"
-    assert attempts == ["@openai-test/primary", "@xai-test/backup", "@openai-test/primary"]
+    assert attempts == ["openai/primary", "xai/backup", "openai/primary"]
     usage = sorted(store.list_usage(owner, job), key=lambda item: item.attempt)
     assert [(item.provider, item.model) for item in usage] == [
-        ("xai", "@xai-test/backup"), ("openai", "@openai-test/primary"),
+        ("xai", "xai/backup"), ("openai", "openai/primary"),
     ]

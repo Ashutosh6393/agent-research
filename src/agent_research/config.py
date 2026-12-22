@@ -30,11 +30,13 @@ class Settings(BaseSettings):
     run_timeout_seconds: int = Field(default=180, ge=1, le=180)
     submission_limit_per_minute: int = Field(default=10, ge=1, le=1000)
     observability_mode: Literal["off", "offline"] = "off"
-    portkey_api_key: SecretStr | None = None
-    portkey_openai_model: str | None = None
-    portkey_xai_model: str | None = None
-    portkey_openai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
-    portkey_xai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
+    cloudflare_api_token: SecretStr | None = None
+    cloudflare_account_id: str | None = None
+    cloudflare_gateway_id: str | None = None
+    cloudflare_openai_model: str | None = None
+    cloudflare_xai_model: str | None = None
+    cloudflare_openai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
+    cloudflare_xai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
     tavily_api_key: SecretStr | None = None
     auth_factory: str | None = None
     oidc_issuer: str | None = Field(default=None, min_length=1, max_length=512)

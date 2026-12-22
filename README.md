@@ -24,9 +24,11 @@ Phase 9 adds separate Docker targets for the API and worker. It includes local r
 
 ## Model gateway
 
-Research runs can use Portkey to send model requests. OpenAI is the first choice and xAI is the backup. The app tracks both against the same budget.
+Research runs send model requests through Cloudflare AI Gateway. OpenAI is the first choice and xAI is the backup. Both use the same job budget.
 
-Add OpenAI and xAI in the Portkey Model Catalog. Copy each `@provider-slug/model` reference. Set the key, both references, and a safe maximum cost per call for each model in your local `.env`. Copy the setting names from [.env.example](.env.example). Use a Portkey key without default retries, backup routing, or caching. The app already manages retries and backups. [Portkey setup guide](https://portkey.ai/docs/aigw/integrations/libraries/langchain-python)
+Name a gateway and store your OpenAI and xAI provider credentials in Cloudflare. Use the default provider key for each. Give the worker a Cloudflare API token scoped to running that gateway. Set the account ID, gateway ID, both model references, and a safe charge limit for each call. Use `openai/<model>` and `xai/<model>` from the model catalog. Copy the setting names from [.env.example](.env.example). Supply the settings through the worker's runtime environment. [Cloudflare REST API](https://developers.cloudflare.com/ai-gateway/usage/rest-api/) · [Stored provider keys](https://developers.cloudflare.com/secrets-store/integrations/ai-gateway/)
+
+The app skips the gateway cache, requests one gateway attempt, and disables payload logging. It requires stored provider credentials to avoid automatic Unified Billing. Cloudflare's core gateway features are free. Your model providers can still charge for inference (generating a reply). [Cloudflare pricing](https://developers.cloudflare.com/ai-gateway/reference/pricing/)
 
 The research service uses those settings when called without an explicit test model or router. The offline demos use fixed replies and need no keys.
 
@@ -111,7 +113,7 @@ agent-research is a modular monolith (one codebase with clear parts). FastAPI ac
 | Area | Blueprint choice |
 |---|---|
 | Language and setup | Python 3.12+, uv, Pydantic v2, and Pydantic Settings |
-| Research | LangGraph and LangChain. Portkey sends requests to OpenAI first, with xAI as backup |
+| Research | LangGraph and LangChain. Cloudflare AI Gateway sends requests to OpenAI first, with xAI as backup |
 | Retrieval | Tavily search, HTTPX for fetching, and Trafilatura for extracting page text |
 | Storage | PostgreSQL, SQLAlchemy 2.x, Alembic, and the LangGraph PostgreSQL checkpointer |
 | Job handling | Separate API and worker processes, a durable queue, and Redis for rate limits |

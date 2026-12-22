@@ -18,7 +18,7 @@ from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, WorkflowStop
 from agent_research.guardrails.text import safe_evidence
-from agent_research.llm.portkey import create_portkey_router
+from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
 from agent_research.observability.runtime import observer
 from agent_research.reliability.breaker import PostgresProviderBreaker
@@ -258,8 +258,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     if model is None:
         if router is None:
             if settings is None:
-                raise ValueError("Pass a model or configure the Portkey gateway")
-            router = create_portkey_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+                raise ValueError("Pass a model or configure Cloudflare AI Gateway")
+            router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
         model = router.primary.client
     if settings is not None:
         request = ResearchRequest.model_validate(request, context={

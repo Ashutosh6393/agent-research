@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from agent_research.config import Settings
 from agent_research.db.session import create_database_engine, create_session_factory, schema_is_ready
 from agent_research.deployment.health import worker_health, write_heartbeat
-from agent_research.llm.portkey import create_portkey_router
+from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.research.services.store import ResearchStore
 from agent_research.tools.extraction.reader import PageExtractor
@@ -59,7 +59,7 @@ def main() -> int:
         engine = create_database_engine(settings)
         try:
             store = ResearchStore(create_session_factory(engine), settings=settings)
-            router = create_portkey_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+            router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
             worker = PostgresResearchWorker(store, router=router, search=create_tavily_provider(api_key=key),
                                             extractor=PageExtractor())
             stop = Event()

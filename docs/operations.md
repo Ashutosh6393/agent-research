@@ -30,7 +30,7 @@ uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
 ## Run the service images
 
 - Apply `python -m alembic upgrade head` once using the API image and a migration account. The API and worker use runtime database accounts. Both wait for the expected schema (database table layout).
-- Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Portkey settings. The worker image includes Trafilatura (the page reader).
+- Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Cloudflare AI Gateway settings. The worker image includes Trafilatura (the page reader).
 - Set `AGENT_RESEARCH_OIDC_ISSUER` and `AGENT_RESEARCH_OIDC_AUDIENCE` for Keycloak sign-in. Use `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to supply a different caller check. Set `AGENT_RESEARCH_REDIS_URL` for the built-in redis-py client. Use `AGENT_RESEARCH_REDIS_FACTORY=module:factory` to supply your own Redis connection. The sample test stack uses fixed adapters.
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
