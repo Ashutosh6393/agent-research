@@ -43,7 +43,7 @@ def rehearse() -> int:
             ("pause the worker after search", lambda: invoke("run", "--rm", "--no-deps", "worker", *FIXTURE, "pause")),
             ("resume with a new worker", lambda: invoke("run", "--rm", "--no-deps", "worker", *FIXTURE, "resume", job)),
             ("restart the API", lambda: invoke("restart", "api")),
-            ("wait for the API", lambda: invoke("up", "--pull", "never", "--wait", "--no-deps", "api")),
+            ("wait for the API", lambda: invoke("up", "-d", "--pull", "never", "--wait", "--no-deps", "api")),
             ("read the cited report", lambda: invoke("exec", "-T", "api", *FIXTURE, "report", job)),
         ))
 
@@ -52,12 +52,12 @@ def rehearse() -> int:
 
     try:
         status = run_steps((
-            ("local databases", lambda: invoke("up", "--pull", "never", "--wait", "postgres", "redis")),
+            ("local databases", lambda: invoke("up", "-d", "--pull", "never", "--wait", "postgres", "redis")),
             ("backup before migration", lambda: postgres(
                 "pg_dump", "-U", "agent_research", "-Fc", "-f", "/tmp/release-before.dump", "agent_research_test",
             )),
             ("apply schema", lambda: invoke("run", "--rm", "--no-deps", "migrate")),
-            ("start the API", lambda: invoke("up", "--pull", "never", "--wait", "--no-deps", "api")),
+            ("start the API", lambda: invoke("up", "-d", "--pull", "never", "--wait", "--no-deps", "api")),
             ("seed the test caller", lambda: invoke("exec", "-T", "api", *FIXTURE, "seed")),
             ("rehearse a research job", check_job),
             ("backup the report database", lambda: postgres(
