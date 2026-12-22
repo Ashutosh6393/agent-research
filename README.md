@@ -32,11 +32,10 @@ uv run --locked uvicorn agent_research.main:create_app --factory --no-access-log
 
 On localhost port `8000`, `/health/live` checks whether the app can respond. `/health/ready` checks PostgreSQL and the migration version. It returns `503` when the database is unavailable or behind. The sample credentials above are for local development.
 
-Run the unit tests and the earlier offline prototype like this.
+Run the test suite with the installed packages.
 
 ```powershell
-uv run --locked pytest -q
-uv run --locked python main.py --offline --case evidence-checks
+uv run --offline --locked pytest -q
 ```
 
 The PostgreSQL tests run when `AGENT_RESEARCH_TEST_DATABASE_URL` points at a dedicated local database named `agent_research_test`. With that database ready, run this local example to save and read a rail research report without model keys.
