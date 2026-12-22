@@ -12,6 +12,8 @@ Phase 3 adds an offline research workflow. It runs one round of planning, search
 
 Phase 4 adds evidence checks and follow-up searches. It can save both sides of a dispute and leave unsupported claims out of the report.
 
+Phase 5 adds offline checks for retries, backup routing, and worker recovery. The worker tests use a fake queue. The real queue and durable LangGraph progress store are still pending.
+
 ```powershell
 uv sync --locked
 docker compose --env-file .env.example up -d --wait postgres
@@ -54,6 +56,14 @@ uv run --offline --locked python -m scripts.run_research_offline --case rail-con
 
 The first finds a separate notice about the cause. The second keeps both dates and cites both notices.
 
+With the same local test database ready, run the worker restart example.
+
+```powershell
+uv run --offline --locked pytest -q tests/integration/test_job_recovery.py::test_fresh_worker_resumes_without_repeating_saved_search
+```
+
+It restarts the test worker after saving a search. The new worker reads that result and saves one report.
+
 ## Target architecture
 
 agent-research is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).
@@ -86,4 +96,4 @@ The local engineering blueprint, plan, phase designs, and progress live under `i
 
 ## Working on the next phase
 
-Phase 5 adds retries, a backup provider, and saved progress so jobs can recover. Write its detailed design under `implementations/05-reliability/` before changing application code.
+The remaining Phase 5 work is to connect the approved backup provider, job queue, and PostgreSQL storage for LangGraph progress. See `implementations/05-reliability/` for the design and offline results.

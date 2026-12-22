@@ -2,8 +2,10 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, Protocol
 
+from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, SecretStr
 
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage
 
 
@@ -38,14 +40,21 @@ class ConfiguredOpenAIProvider:
                                             timeout_seconds: float, output_tokens: int) -> tuple[Reply, ModelUsage]:
         model = self._factory(model=self.model_id, api_key=self.api_key, timeout=timeout_seconds,
                               max_retries=0, max_tokens=output_tokens)
-        result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(task)
+        try:
+            result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(task)
+        except APITimeoutError:
+            raise ProviderFailure(FailureCode.TIMEOUT, operation="model", provider="openai") from None
+        except APIConnectionError:
+            raise ProviderFailure(FailureCode.TEMPORARY, operation="model", provider="openai") from None
+        except APIStatusError as error:
+            raise _status_failure(error) from None
+        raw = result.get("raw")
+        if (getattr(raw, "additional_kwargs", None) or {}).get("refusal"):
+            raise ProviderFailure(FailureCode.REFUSAL, operation="model", provider="openai")
         if result.get("parsing_error") is not None:
-            error = result["parsing_error"]
-            if isinstance(error, Exception):
-                raise error
-            raise ValueError("Invalid model reply")
+            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="openai")
         reply = schema.model_validate(result.get("parsed"))
-        raw_usage = getattr(result.get("raw"), "usage_metadata", None) or {}
+        raw_usage = getattr(raw, "usage_metadata", None) or {}
         return reply, ModelUsage(provider="openai", model=self.model_id, attempt=1,
                                  input_tokens=raw_usage.get("input_tokens"),
                                  output_tokens=raw_usage.get("output_tokens"))
@@ -62,3 +71,26 @@ def create_openai_provider(*, model_id: str, api_key: SecretStr, model_factory: 
 
         model_factory = ChatOpenAI
     return ConfiguredOpenAIProvider(model_id, api_key, model_factory, estimate_cost)
+
+
+def _status_failure(error: APIStatusError) -> ProviderFailure:
+    status = error.status_code
+    if error.code in {"content_policy_violation", "safety_violations"}:
+        code = FailureCode.REFUSAL
+    elif status in {401, 403}:
+        code = FailureCode.AUTH
+    elif status == 429:
+        code = FailureCode.QUOTA if error.code in {"insufficient_quota", "billing_hard_limit_reached"} else FailureCode.RATE_LIMIT
+    elif status == 408:
+        code = FailureCode.TIMEOUT
+    elif 500 <= status < 600:
+        code = FailureCode.TEMPORARY
+    elif 400 <= status < 500:
+        code = FailureCode.INVALID_REQUEST
+    else:
+        code = FailureCode.UNKNOWN
+    try:
+        retry_after = float(error.response.headers["retry-after"])
+    except (KeyError, ValueError):
+        retry_after = None
+    return ProviderFailure(code, operation="model", provider="openai", retry_after=retry_after)

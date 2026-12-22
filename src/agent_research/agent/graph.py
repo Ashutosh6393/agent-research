@@ -3,13 +3,15 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Checkpointer
 
 from .state import ResearchState
 
 logger = logging.getLogger(__name__)
 
 
-def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], clock: Callable[[], float]):
+def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], clock: Callable[[], float], *,
+                checkpointer: Checkpointer = None, interrupt_before: list[str] | None = None):
     graph = StateGraph(ResearchState)  # type: ignore[bad-specialization]
     for name, step in steps.items():
         graph.add_node(name, _logged_step(name, step, clock))
@@ -24,7 +26,7 @@ def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], 
         graph.add_conditional_edges("extract", _evidence_route, {"synthesize": "synthesize", "verify": "verify"})
     graph.add_edge("synthesize", "verify")
     graph.add_edge("verify", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
 
 
 def _evidence_route(state: ResearchState) -> str:

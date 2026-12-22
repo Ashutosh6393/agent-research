@@ -1,0 +1,52 @@
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .research import Base, IdRow
+
+
+class RunRow(IdRow, Base):
+    __tablename__ = "research_runs"
+    __table_args__ = (UniqueConstraint("owner_id", "submission_key", name="uq_research_run_submission"),)
+
+    job_id: Mapped[UUID] = mapped_column(ForeignKey("research_jobs.id", ondelete="CASCADE"), unique=True)
+    owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    submission_key: Mapped[str] = mapped_column(String(128))
+    generation: Mapped[int] = mapped_column(default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested: Mapped[bool] = mapped_column(default=False)
+    terminal: Mapped[bool] = mapped_column(default=False)
+    report_version: Mapped[int | None]
+
+
+class RunStepRow(Base):
+    __tablename__ = "research_run_steps"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True)
+    step_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    result: Mapped[dict] = mapped_column(JSONB)
+
+
+class RunAttemptRow(Base):
+    __tablename__ = "research_run_attempts"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True)
+    operation_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(64))
+    reserved: Mapped[Decimal] = mapped_column(Numeric)
+    actual: Mapped[Decimal | None] = mapped_column(Numeric)
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class BreakerRow(Base):
+    __tablename__ = "provider_breakers"
+
+    provider: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failures: Mapped[int] = mapped_column(default=0)
+    resume_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    probe_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -6,6 +6,7 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import SearchResult, Source
 
 from .url_policy import ExtractionFailure as ExtractionFailure
@@ -44,6 +45,10 @@ class PageExtractor:
             clean, host, address = checked_destination(url, self.resolver)
             try:
                 response = self._read(clean, host, address, deadline)
+            except httpx.TimeoutException:
+                raise ProviderFailure(FailureCode.TIMEOUT, operation="page", provider="http") from None
+            except httpx.ConnectError:
+                raise ProviderFailure(FailureCode.TEMPORARY, operation="page", provider="http") from None
             except httpx.HTTPError:
                 raise ExtractionFailure("page_fetch_failed") from None
             if isinstance(response, str):
@@ -80,6 +85,8 @@ class PageExtractor:
             ) as response:
                 if response.status_code in {301, 302, 303, 307, 308} and response.headers.get("location"):
                     return response.headers["location"]
+                if response.status_code == 503:
+                    raise ProviderFailure(FailureCode.TEMPORARY, operation="page", provider="http")
                 if response.status_code != 200:
                     raise ExtractionFailure("page_fetch_failed")
                 if response.headers.get("content-type", "").partition(";")[0].strip().lower() != "text/html":

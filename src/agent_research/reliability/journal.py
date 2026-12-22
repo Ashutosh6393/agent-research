@@ -1,0 +1,220 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Literal
+from uuid import UUID
+
+from pydantic import TypeAdapter
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from agent_research.agent.state import JsonRecord
+from agent_research.db.models.recovery import RunAttemptRow, RunRow, RunStepRow
+from agent_research.db.models.research import UserRow
+from agent_research.research.repositories import JobNotFound, ResearchRepository
+from agent_research.research.schemas import ExecutionMetadata, ResearchReport, ResearchRequest
+from agent_research.research.schemas.storage import StoredReport
+from agent_research.research.services.store import ResearchStore
+
+from .errors import FailureCode, ProviderFailure
+
+Terminal = Literal["completed", "partial", "failed", "timed_out", "canceled"]
+json_record = TypeAdapter(JsonRecord)
+
+
+class SubmissionConflict(ValueError):
+    pass
+
+
+class StaleClaim(ValueError):
+    pass
+
+
+class UncertainAttempt(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class RunClaim:
+    owner_id: UUID
+    job_id: UUID
+    execution_id: UUID
+    generation: int
+    deadline: datetime
+
+
+def _db_time(session: Session) -> datetime:
+    return session.execute(select(func.clock_timestamp())).scalar_one()
+
+
+class ExecutionJournal:
+    """Keep business execution records independent of the dispatch queue."""
+
+    def __init__(self, store: ResearchStore):
+        self.store = store
+
+    def submit(self, owner_id: UUID, key: str, request: ResearchRequest) -> UUID:
+        if not key.strip() or len(key) > 128:
+            raise ValueError("Invalid submission key")
+        validated = self.store.validate_request(request)
+        with self.store.sessions.begin() as session:
+            # Concurrent submissions for one owner must agree on the job ID.
+            if session.scalar(select(UserRow.id).where(UserRow.id == owner_id).with_for_update()) is None:
+                raise JobNotFound()
+            row = session.scalar(select(RunRow).where(RunRow.owner_id == owner_id, RunRow.submission_key == key))
+            if row is not None:
+                if ResearchRepository(session, owner_id, row.job_id).get_job().request != validated:
+                    raise SubmissionConflict("submission_key_conflict")
+                return row.job_id
+            job = ResearchRepository.create_job(session, owner_id, validated)
+            session.add(RunRow(job_id=job.id, owner_id=owner_id, submission_key=key))
+            return job.id
+
+    def _row(self, session: Session, owner: UUID, job: UUID) -> RunRow:
+        row = session.scalar(select(RunRow).where(RunRow.owner_id == owner, RunRow.job_id == job).with_for_update())
+        if row is None:
+            raise JobNotFound()
+        return row
+
+    def claim(self, owner: UUID, job: UUID, *, lease: timedelta = timedelta(seconds=30)) -> RunClaim | None:
+        if lease <= timedelta(0):
+            raise ValueError("Claim lease must be positive")
+        with self.store.sessions.begin() as session:
+            row = self._row(session, owner, job)
+            now = _db_time(session)
+            if row.terminal or (row.lease_until is not None and row.lease_until > now):
+                return None
+            repo = ResearchRepository(session, owner, job, lock=True)
+            deadline = row.deadline
+            if deadline is None:
+                settings = self.store.settings
+                deadline = now + timedelta(seconds=settings.run_timeout_seconds if settings else 180)
+                row.deadline = deadline
+                repo.save_execution(ExecutionMetadata(execution_id=row.id, started_at=now,
+                                                      execution_status="running"))
+            if row.cancel_requested or deadline <= now:
+                self._finish(row, repo, now, "canceled" if row.cancel_requested else "timed_out", None)
+                return None
+            row.generation += 1
+            row.lease_until = min(now + lease, deadline)
+            return RunClaim(owner, job, row.id, row.generation, deadline)
+
+    def is_terminal(self, owner: UUID, job: UUID) -> bool:
+        with self.store.sessions.begin() as session:
+            return self._row(session, owner, job).terminal
+
+    def _check(self, session: Session, claim: RunClaim, *, allow_terminal: bool = False) -> tuple[RunRow, datetime]:
+        row = self._row(session, claim.owner_id, claim.job_id)
+        now = _db_time(session)
+        if row.id != claim.execution_id or row.generation != claim.generation:
+            raise StaleClaim("stale_claim")
+        if row.terminal and allow_terminal:
+            return row, now
+        if row.terminal or row.lease_until is None or row.lease_until <= now:
+            raise StaleClaim("stale_claim")
+        return row, now
+
+    def renew(self, claim: RunClaim, *, lease: timedelta = timedelta(seconds=30)) -> bool:
+        if lease <= timedelta(0):
+            raise ValueError("Claim lease must be positive")
+        with self.store.sessions.begin() as session:
+            row, now = self._check(session, claim)
+            if row.cancel_requested:
+                return False
+            row.lease_until = min(now + lease, claim.deadline)
+            return True
+
+    def cancel(self, owner: UUID, job: UUID) -> None:
+        with self.store.sessions.begin() as session:
+            row = self._row(session, owner, job)
+            if not row.terminal:
+                row.cancel_requested = True
+
+    def read_step(self, claim: RunClaim, key: str) -> JsonRecord | None:
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            step = session.get(RunStepRow, (row.id, key))
+            return json_record.validate_python(step.result) if step is not None else None
+
+    def save_step(self, claim: RunClaim, key: str, result: JsonRecord) -> None:
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            self._require_active(row, "worker")
+            step = session.get(RunStepRow, (row.id, key))
+            if step is None:
+                session.add(RunStepRow(run_id=row.id, step_key=key, result=json_record.validate_python(result)))
+            elif step.result != result:
+                raise ValueError("Saved step cannot be changed")
+
+    def commit_step(self, claim: RunClaim, key: str,
+                    write: Callable[[ResearchRepository], JsonRecord]) -> JsonRecord:
+        """Save a business write and its replay receipt in the same transaction."""
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            self._require_active(row, "worker")
+            previous = session.get(RunStepRow, (row.id, key))
+            if previous is not None:
+                return json_record.validate_python(previous.result)
+            repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
+            result = json_record.validate_python(write(repo))
+            session.add(RunStepRow(run_id=row.id, step_key=key, result=result))
+            return result
+
+    def reserve(self, claim: RunClaim, key: str, amount: Decimal, *, provider: str) -> JsonRecord | None:
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            self._require_active(row, provider)
+            attempt = session.get(RunAttemptRow, (row.id, key))
+            if attempt is not None:
+                if attempt.result is None or attempt.provider != provider:
+                    raise UncertainAttempt("model_attempt_uncertain")
+                return json_record.validate_python(attempt.result)
+            request = ResearchRepository(session, claim.owner_id, claim.job_id).get_job().request
+            total = session.scalar(select(func.sum(func.greatest(RunAttemptRow.reserved, RunAttemptRow.actual)))
+                                   .where(RunAttemptRow.run_id == row.id)) or Decimal(0)
+            if request is None or not amount.is_finite() or amount <= 0 or total + amount > request.max_budget_usd:
+                raise ProviderFailure(FailureCode.BUDGET, operation="model", provider=provider)
+            session.add(RunAttemptRow(run_id=row.id, operation_key=key, provider=provider, reserved=amount))
+            return None
+
+    def complete_attempt(self, claim: RunClaim, key: str, result: JsonRecord, *, actual: Decimal | None) -> None:
+        if actual is not None and (not actual.is_finite() or actual < 0):
+            raise ValueError("Invalid model cost")
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            attempt = session.get(RunAttemptRow, (row.id, key))
+            if attempt is None:
+                raise ValueError("The model attempt was not reserved")
+            if attempt.result is not None:
+                if attempt.result != result or attempt.actual != actual:
+                    raise ValueError("Saved attempt cannot be changed")
+                return
+            attempt.result = json_record.validate_python(result)
+            attempt.actual = actual
+
+    @staticmethod
+    def _require_active(row: RunRow, provider: str) -> None:
+        if row.cancel_requested:
+            raise ProviderFailure(FailureCode.CANCELLED, operation="model", provider=provider)
+
+    def finish(self, claim: RunClaim, status: Terminal, report: ResearchReport | None) -> StoredReport | None:
+        with self.store.sessions.begin() as session:
+            row, now = self._check(session, claim, allow_terminal=True)
+            repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
+            if row.terminal:
+                return repo.read_report(row.report_version) if row.report_version is not None else None
+            return self._finish(row, repo, now, "canceled" if row.cancel_requested else status, report)
+
+    @staticmethod
+    def _finish(row: RunRow, repo: ResearchRepository, now: datetime,
+                status: Terminal, report: ResearchReport | None) -> StoredReport | None:
+        execution = repo.get_job().execution
+        if execution is None:
+            raise ValueError("Execution was not started")
+        saved = repo.save_report(report) if report is not None and status in {"completed", "partial"} else None
+        repo.save_execution(execution.model_copy(update={"execution_status": status, "completed_at": now}))
+        row.terminal = True
+        row.report_version = saved.version if saved is not None else None
+        row.lease_until = None
+        return saved

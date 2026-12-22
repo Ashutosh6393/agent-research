@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import httpx
 from pydantic import SecretStr, ValidationError
 
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import SearchResult
 
 from .normalize import clean_query, clean_url
@@ -24,6 +25,8 @@ class TavilySearchProvider:
             raise SearchFailure("invalid_search_query")
         try:
             reply = self._search(cleaned)
+        except ProviderFailure:
+            raise
         except Exception:
             raise SearchFailure("search_provider_failed") from None
         if not isinstance(reply, dict) or not isinstance(reply.get("results"), list):
@@ -70,11 +73,23 @@ class ConfiguredTavilyProvider:
     def search_with_timeout(self, query: str, *, timeout_seconds: float) -> list[SearchResult]:
         def fetch(clean: str) -> object:
             with httpx.Client(transport=self._transport, timeout=min(15, timeout_seconds), trust_env=False) as client:
-                reply = client.post(
-                    "https://api.tavily.com/search",
-                    headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
-                    json={"query": clean, "max_results": self._max_results, "include_answer": False},
-                )
+                try:
+                    reply = client.post(
+                        "https://api.tavily.com/search",
+                        headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
+                        json={"query": clean, "max_results": self._max_results, "include_answer": False},
+                    )
+                except httpx.TimeoutException:
+                    raise ProviderFailure(FailureCode.TIMEOUT, operation="search", provider="tavily") from None
+                except httpx.ConnectError:
+                    raise ProviderFailure(FailureCode.TEMPORARY, operation="search", provider="tavily") from None
+                if reply.status_code == 429 or 500 <= reply.status_code < 600:
+                    code = FailureCode.RATE_LIMIT if reply.status_code == 429 else FailureCode.TEMPORARY
+                    try:
+                        retry_after = float(reply.headers["retry-after"])
+                    except (KeyError, ValueError):
+                        retry_after = None
+                    raise ProviderFailure(code, operation="search", provider="tavily", retry_after=retry_after)
                 reply.raise_for_status()
                 return reply.json()
 

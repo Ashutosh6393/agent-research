@@ -27,15 +27,18 @@ class ResearchStore:
             # Lock the job for writes so concurrent saves agree on versions and source IDs.
             yield ResearchRepository(session, owner_id, job_id, lock=write)
 
-    def create_job(self, owner_id: UUID, request: ResearchRequest) -> StoredJob:
+    def validate_request(self, request: ResearchRequest) -> ResearchRequest:
         if self.settings is not None:
             request = ResearchRequest.model_validate(request, context={
                 "max_query_length": self.settings.max_query_length,
                 "max_iterations": self.settings.max_iterations,
                 "max_budget_usd": self.settings.max_budget_usd,
             })
+        return ResearchRequest.model_validate(request)
+
+    def create_job(self, owner_id: UUID, request: ResearchRequest) -> StoredJob:
         with self.sessions.begin() as session:
-            return ResearchRepository.create_job(session, owner_id, request)
+            return ResearchRepository.create_job(session, owner_id, self.validate_request(request))
 
     def get_job(self, owner_id: UUID, job_id: UUID) -> StoredJob:
         with self._owned(owner_id, job_id) as repo:

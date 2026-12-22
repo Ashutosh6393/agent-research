@@ -14,6 +14,9 @@ from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, WorkflowStop
+from agent_research.llm.router import ModelRouter, RouteEvent
+from agent_research.reliability.budget import RunBudget
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
@@ -36,7 +39,8 @@ class RunResult(BaseModel):
 
 class ModelCalls:
     def __init__(self, model: StructuredModelProvider, store: ResearchStore, owner: UUID, job: UUID,
-                 request: ResearchRequest, limits: RunLimits, time_left: Callable[[], float]):
+                 request: ResearchRequest, limits: RunLimits, time_left: Callable[[], float],
+                 router: ModelRouter | None = None):
         self.model = model
         self.store = store
         self.owner = owner
@@ -48,6 +52,23 @@ class ModelCalls:
         self.reserved = Decimal(0)
         self.attempts = 0
         self.max_calls = 2
+        self.router = router
+        self.router_budget = RunBudget(request.max_budget_usd) if router is not None else None
+        self.physical_attempts = 0
+        self.retry_count = 0
+        self.fallback_count = 0
+
+    def record_routed_event(self, event: RouteEvent) -> None:
+        if event.kind != "failure":
+            self.physical_attempts += 1
+        if event.kind in {"retry", "repair"}:
+            self.retry_count += 1
+        if event.kind == "fallback":
+            self.fallback_count += 1
+
+    def record_usage(self, usage: ModelUsage) -> None:
+        self.usage.append(usage)
+        self.store.record_usage(self.owner, self.job, usage)
 
     def _estimate(self, provider: StructuredModelProvider, task: str) -> Decimal:
         estimator = getattr(provider, "estimate_cost", None)
@@ -61,6 +82,12 @@ class ModelCalls:
     def can_reserve(self, tasks: list[tuple[StructuredModelProvider, str]]) -> bool:
         if self.attempts + len(tasks) > self.max_calls:
             return False
+        if self.router is not None and self.router_budget is not None:
+            estimates = [self.router.primary.estimate(task, self.limits.output_tokens) for _, task in tasks]
+            if any(estimate is None or not estimate.is_finite() or estimate <= 0 for estimate in estimates):
+                return False
+            total = sum((estimate for estimate in estimates if estimate is not None), Decimal(0))
+            return self.router_budget.reserved + total <= self.request.max_budget_usd
         try:
             cost = sum((self._estimate(provider, task) for provider, task in tasks), Decimal(0))
         except WorkflowStop:
@@ -70,11 +97,26 @@ class ModelCalls:
     def reply[Reply: BaseModel](self, task: str, schema: type[Reply], *,
                                 provider: StructuredModelProvider | None = None) -> Reply:
         seconds = self.time_left()
+        if self.router is not None and self.router_budget is not None:
+            if self.attempts >= self.max_calls:
+                raise WorkflowStop("model_budget_limit")
+            self.attempts += 1
+            try:
+                reply, _ = self.router.route(task, schema, deadline=self.router.retry.clock() + seconds,
+                                             budget=self.router_budget, output_tokens=self.limits.output_tokens,
+                                             on_usage=self.record_usage, observe=self.record_routed_event)
+            except ProviderFailure as error:
+                if error.code == FailureCode.DEADLINE:
+                    raise WorkflowStop(error.code.value, outcome="timed_out") from None
+                raise WorkflowStop(error.code.value) from None
+            self.time_left()
+            return reply
         model = provider if provider is not None else self.model
         estimate = self._estimate(model, task)
         if self.attempts >= self.max_calls or self.reserved + estimate > self.request.max_budget_usd:
             raise WorkflowStop("model_budget_limit")
         self.attempts += 1
+        self.physical_attempts += 1
         self.reserved += estimate
         try:
             bounded = getattr(model, "generate_limited", None)
@@ -87,10 +129,9 @@ class ModelCalls:
         except Exception:
             raise WorkflowStop("model_provider_failed") from None
         usage = ModelUsage.model_validate(usage).model_copy(update={"attempt": self.attempts})
-        self.usage.append(usage)
         if usage.cost_usd is not None and usage.cost_usd > estimate:
             self.reserved += usage.cost_usd - estimate
-        self.store.record_usage(self.owner, self.job, usage)
+        self.record_usage(usage)
         self.time_left()
         try:
             return schema.model_validate(data)
@@ -133,7 +174,7 @@ def verify(state: ResearchState) -> dict:
 
 def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls, retrieval: Retrieval):
     tokens = None
-    all_usage_reported = bool(calls.usage) and calls.attempts == len(calls.usage)
+    all_usage_reported = bool(calls.usage) and calls.physical_attempts == len(calls.usage)
     if all_usage_reported and all(row.input_tokens is not None and row.output_tokens is not None for row in calls.usage):
         tokens = sum((row.input_tokens or 0) + (row.output_tokens or 0) for row in calls.usage)
     cost = None
@@ -144,13 +185,14 @@ def _execution(start: ExecutionMetadata, outcome: RunOutcome, calls: ModelCalls,
         execution_status=outcome, iteration_count=retrieval.rounds,
         total_tokens=tokens, estimated_cost=cost, search_count=retrieval.search_count,
         extraction_count=retrieval.extraction_count, model_versions={row.provider: row.model for row in calls.usage},
+        retry_count=calls.retry_count + retrieval.retry_count, fallback_count=calls.fallback_count,
     )
 
 
 def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, model: StructuredModelProvider,
                  search: SearchProvider, extractor: ContentExtractor, limits: RunLimits | None = None,
                  clock: Callable[[], float] = monotonic,
-                 quality_review: StructuredModelProvider | None = None) -> RunResult:
+                 quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None) -> RunResult:
     job = store.get_job(owner_id, job_id)
     if job.request is None or job.status != "queued":
         raise RunNotAvailable("job_not_available")
@@ -177,8 +219,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, model: S
             raise WorkflowStop("run_timeout", outcome="timed_out")
         return remaining
 
-    calls = ModelCalls(model, store, owner_id, job_id, request, limits, time_left)
-    retrieval = Retrieval(store, owner_id, job_id, search, extractor, limits, time_left)
+    calls = ModelCalls(model, store, owner_id, job_id, request, limits, time_left, router)
+    retrieval = Retrieval(store, owner_id, job_id, search, extractor, limits, time_left,
+                          retry=router.retry if router is not None else None)
     state: ResearchState = {
         "format_version": 1, "job_id": str(job_id), "execution_id": str(start.execution_id),
         "request": request.model_dump(mode="json"), "issues": [],

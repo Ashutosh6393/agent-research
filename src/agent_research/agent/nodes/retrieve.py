@@ -2,6 +2,8 @@ from collections.abc import Callable
 from uuid import UUID
 
 from agent_research.agent.state import ResearchState, RunLimits, SearchHit
+from agent_research.reliability.errors import FailureCode, ProviderFailure
+from agent_research.reliability.retry import RetryPolicy
 from agent_research.research.interfaces import ContentExtractor, SearchProvider
 from agent_research.research.schemas import Evidence, ResearchPlan, SearchResult, Source
 from agent_research.research.schemas.planning import PlannedQuery
@@ -15,7 +17,8 @@ from .quality import normalized
 
 class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
-                 extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float]):
+                 extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float],
+                 retry: RetryPolicy | None = None):
         self.store = store
         self.owner = owner
         self.job = job
@@ -23,6 +26,8 @@ class Retrieval:
         self.extractor = extractor
         self.limits = limits
         self.time_left = time_left
+        self.retry = retry
+        self.retry_count = 0
         self.search_count = 0
         self.extraction_count = 0
         self.rounds = 0
@@ -59,13 +64,13 @@ class Retrieval:
         if available > 0:
             self.rounds += 1
         for key, (query, questions) in list(groups.items())[:available]:
-            remaining = self.time_left()
+            if self.search_count >= self.limits.searches:
+                issues.append("search_limit")
+                break
             self.tried.add(key)
-            self.search_count += 1
             try:
-                bounded = getattr(self.search, "search_with_timeout", None)
-                results = bounded(query, timeout_seconds=remaining) if bounded else self.search.search(query)
-            except SearchFailure as error:
+                results = self._search(query)
+            except (SearchFailure, ProviderFailure) as error:
                 issues.append(str(error))
                 continue
             self.time_left()
@@ -93,6 +98,38 @@ class Retrieval:
                 issues = [issue for issue in issues if issue != "no_search_results"]
         return {"hits": list(hits.values()), "issues": issues}
 
+    def _search(self, query: str) -> list[SearchResult]:
+        before = self.search_count
+
+        def send() -> list[SearchResult]:
+            remaining = self.time_left()
+            if self.search_count >= self.limits.searches:
+                raise SearchFailure("search_limit")
+            self.search_count += 1
+            self.retry_count += int(self.search_count - before > 1)
+            bounded = getattr(self.search, "search_with_timeout", None)
+            return bounded(query, timeout_seconds=remaining) if bounded else self.search.search(query)
+
+        if self.retry is not None and before + 1 < self.limits.searches:
+            return self.retry.run(send, deadline=self.retry.clock() + self.time_left(), kind="search", provider="search")
+        return send()
+
+    def _extract(self, result: SearchResult) -> Source:
+        before = self.extraction_count
+
+        def fetch() -> Source:
+            remaining = self.time_left()
+            if self.extraction_count >= self.limits.pages:
+                raise ExtractionFailure("page_limit")
+            self.extraction_count += 1
+            self.retry_count += int(self.extraction_count - before > 1)
+            bounded = getattr(self.extractor, "extract_with_timeout", None)
+            return bounded(result, timeout_seconds=remaining) if bounded else self.extractor.extract(result)
+
+        if self.retry is not None and before + 1 < self.limits.pages:
+            return self.retry.run(fetch, deadline=self.retry.clock() + self.time_left(), kind="page", provider="page")
+        return fetch()
+
     def read(self, state: ResearchState) -> dict:
         issues = list(state["issues"])
         changes: dict[str, set[str]] = {}
@@ -108,12 +145,9 @@ class Retrieval:
             if self.extraction_count >= self.limits.pages:
                 issues.append("page_limit")
                 continue
-            remaining = self.time_left()
-            self.extraction_count += 1
             try:
-                bounded = getattr(self.extractor, "extract_with_timeout", None)
-                source = bounded(result, timeout_seconds=remaining) if bounded else self.extractor.extract(result)
-            except ExtractionFailure as error:
+                source = self._extract(result)
+            except (ExtractionFailure, ProviderFailure) as error:
                 issues.append(str(error))
                 continue
             self.time_left()

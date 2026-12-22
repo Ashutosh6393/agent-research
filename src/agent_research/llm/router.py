@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from agent_research.reliability.breaker import ProviderBreaker
+from agent_research.reliability.breaker import Breaker, ProviderBreaker
 from agent_research.reliability.budget import ModelBudget
 from agent_research.reliability.errors import TRANSIENT, FailureCode, ProviderFailure
 from agent_research.reliability.retry import RetryPolicy
@@ -30,7 +30,7 @@ class RouteEvent:
 
 class ModelRouter:
     def __init__(self, *, primary: ModelRoute, backup: ModelRoute | None = None, retry: RetryPolicy | None = None,
-                 breaker: ProviderBreaker | None = None, on_event: Callable[[RouteEvent], None] | None = None):
+                 breaker: Breaker | None = None, on_event: Callable[[RouteEvent], None] | None = None):
         if backup is not None and primary.provider == backup.provider:
             raise ValueError("Primary and backup must have different provider names")
         self.primary = primary
@@ -41,7 +41,12 @@ class ModelRouter:
 
     def route[Reply: BaseModel](self, task: str, schema: type[Reply], *, deadline: float, budget: ModelBudget,
                                output_tokens: int = 1200, cancelled: Callable[[], bool] = lambda: False,
-                               on_usage: Callable[[ModelUsage], None] = lambda _: None) -> tuple[Reply, ModelUsage]:
+                               on_usage: Callable[[ModelUsage], None] = lambda _: None,
+                               observe: Callable[[RouteEvent], None] = lambda _: None) -> tuple[Reply, ModelUsage]:
+        def record(event: RouteEvent) -> None:
+            self.on_event(event)
+            observe(event)
+
         route = self.primary
         kind: Literal["attempt", "retry", "fallback", "repair"] = "attempt"
         initial_task = task
@@ -62,7 +67,7 @@ class ModelRouter:
                 except Exception:
                     self.breaker.release(route.provider)
                     raise
-                self.on_event(RouteEvent(kind, route.provider, attempt))
+                record(RouteEvent(kind, route.provider, attempt))
                 try:
                     bounded = getattr(route.client, "generate_limited", None)
                     if bounded is None:
@@ -96,7 +101,7 @@ class ModelRouter:
                             raise ProviderFailure(FailureCode.DEADLINE, operation="model", provider=route.provider)
                         return result, usage
 
-                self.on_event(RouteEvent("failure", route.provider, attempt, failure.code))
+                record(RouteEvent("failure", route.provider, attempt, failure.code))
                 if failure.code in TRANSIENT:
                     self.breaker.failed(route.provider, now=self.retry.clock())
                 else:

@@ -25,3 +25,33 @@ def test_owned_request_reaches_planner_only_after_validation():
     with pytest.raises(JobNotFound, match="not_found"):
         run_research(owner, job, store=cast(ResearchStore, Store()), model=cast(StructuredModelProvider, Provider()),
                      search=cast(SearchProvider, Provider()), extractor=cast(ContentExtractor, Provider()))
+
+
+def test_graph_can_resume_at_the_saved_step():
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agent_research.agent.graph import build_graph
+
+    calls = []
+
+    def plan(_state):
+        calls.append("plan")
+        return {"plan": {"objective": "Rail notice"}}
+
+    def search(state):
+        assert state["plan"] == {"objective": "Rail notice"}
+        calls.append("search")
+        return {"hits": []}
+
+    steps = {"plan": plan, "search": search, "extract": lambda _: {"evidence": []},
+             "synthesize": lambda _: {}, "verify": lambda _: {"report": {"title": "Rail notice"}}}
+    saver = InMemorySaver()
+    config = {"configurable": {"thread_id": "local-rail"}}
+    first = build_graph(steps, lambda: 0, checkpointer=saver, interrupt_before=["search"])
+    first.invoke({"format_version": 1, "job_id": "job", "execution_id": "local-rail",
+                  "request": {"query": "Rail notice"}, "issues": []}, config)
+    assert calls == ["plan"]
+    fresh = build_graph(steps, lambda: 0, checkpointer=saver)
+    result = fresh.invoke(None, config)
+    assert calls == ["plan", "search"]
+    assert result["report"] == {"title": "Rail notice"}

@@ -77,3 +77,29 @@ def test_retry_and_backup_share_the_same_budget():
         router.route("plan", ResearchPlan, deadline=5, budget=budget)
     assert budget.reserved == Decimal("0.04")
     assert calls == ["openai"]
+
+
+def test_openai_quota_error_uses_the_provider_code_and_hides_the_raw_message():
+    import httpx2
+    from openai import RateLimitError
+    from pydantic import SecretStr
+
+    from agent_research.llm.openai import create_openai_provider
+
+    request = httpx2.Request("POST", "https://example.invalid")
+    response = httpx2.Response(429, request=request)
+
+    class Client:
+        def __init__(self, **options):
+            pass
+
+        def with_structured_output(self, schema, **options):
+            return self
+
+        def invoke(self, task):
+            raise RateLimitError("sensitive provider reply", response=response, body={"code": "insufficient_quota"})
+
+    provider = create_openai_provider(model_id="fixture", api_key=SecretStr(""), model_factory=Client)
+    with pytest.raises(ProviderFailure, match="^quota_exhausted$") as error:
+        provider.generate_structured("plan", ResearchPlan)
+    assert error.value.code is FailureCode.QUOTA
