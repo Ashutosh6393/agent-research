@@ -35,6 +35,12 @@ uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
 
+The operator health command reports PostgreSQL, Redis, worker freshness, queue wait, provider state, and aggregate model spend. Set `--max-queue-wait-seconds` on `python -m scripts.check_release_health` to flag a queue that exceeds your limit.
+
+For OpenTelemetry export, set `AGENT_RESEARCH_OBSERVABILITY_MODE=otlp` and `AGENT_RESEARCH_OTLP_ENDPOINT` to the collector base URL. The API and worker send safe trace fields and aggregate measurements. The app accepts HTTP for loopback tests and HTTPS for remote collectors.
+
+To export model metadata to an approved Langfuse server, also set its base URL and both Langfuse keys. The SDK gets checked fields such as model name and token counts. Prompts and replies stay out of the export.
+
 ## Check Keycloak sign-in locally
 
 Start a local Keycloak dev instance on loopback and create a test realm and user. Add `agent-research-api` to the access token's audience (the API it can call). Configure the login client so it adds that audience only to access tokens. See the [Keycloak Docker guide](https://www.keycloak.org/getting-started/getting-started-docker) and [audience settings](https://www.keycloak.org/docs/latest/server_admin/index.html#_audience).

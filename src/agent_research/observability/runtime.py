@@ -77,12 +77,13 @@ active_observer: ContextVar["Observer | None"] = ContextVar("active_observer", d
 
 class Observer:
     def __init__(self, tracer=None, exporter=None, *, model_sink: Callable[[ModelRecord], None] | None = None,
-                 meter_provider=None, metric_reader=None):
+                 meter_provider=None, metric_reader=None, shutdown: Callable[[], None] | None = None):
         self.tracer = tracer
         self.exporter = exporter
         self.model_sink = model_sink
         self.meter_provider, self.metric_reader = meter_provider, metric_reader
         self.metrics_registered = False
+        self._shutdown = shutdown
 
     @classmethod
     def offline(cls, *, model_sink: Callable[[ModelRecord], None] | None = None) -> "Observer":
@@ -149,6 +150,10 @@ class Observer:
 
     def spans(self) -> list[Any]:
         return list(self.exporter.get_finished_spans()) if self.exporter is not None else []
+
+    def close(self) -> None:
+        if self._shutdown is not None:
+            self._shutdown()
 
     def model(self, values: dict[str, object], *, allowed_model: str | None = None) -> None:
         if self.model_sink is not None:

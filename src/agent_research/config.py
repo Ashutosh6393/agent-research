@@ -29,7 +29,11 @@ class Settings(BaseSettings):
     max_pages: int = Field(default=30, ge=1, le=30)
     run_timeout_seconds: int = Field(default=180, ge=1, le=180)
     submission_limit_per_minute: int = Field(default=10, ge=1, le=1000)
-    observability_mode: Literal["off", "offline"] = "off"
+    observability_mode: Literal["off", "offline", "otlp"] = "off"
+    otlp_endpoint: str | None = None
+    langfuse_base_url: str | None = None
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
     cloudflare_api_token: SecretStr | None = None
     cloudflare_account_id: str | None = None
     cloudflare_gateway_id: str | None = None

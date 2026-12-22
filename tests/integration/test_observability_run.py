@@ -43,6 +43,62 @@ def test_new_worker_keeps_submission_trace_after_restart(owned_store):
     assert "fixture-private-topic" not in repr([span.attributes for span in spans])
 
 
+def test_release_trace_spans_api_and_resumed_worker_without_secret_text(owned_store):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
+
+    from agent_research.observability.export import configured_observer
+    from agent_research.workers.postgres import PostgresResearchWorker
+
+    received = []
+
+    class Receiver(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            received.append((self.path, body))
+            self.send_response(200)
+            self.end_headers()
+
+    engine, store, owner, _ = owned_store
+    with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        settings = Settings.model_validate({"observability_mode": "otlp",
+                                            "otlp_endpoint": f"http://127.0.0.1:{server.server_port}"})
+        first, second = configured_observer(settings), configured_observer(settings)
+        try:
+            app = create_app(settings=settings, research_store=store, authenticate=lambda _: owner,
+                             submission_limit=LocalSubmissionLimit())
+            with TestClient(app) as client:
+                accepted = client.post("/api/v1/research", json={"query": "private fixture prompt"},
+                                       headers={"Authorization": "Bearer fixture-private-token",
+                                                "Idempotency-Key": "release-trace"})
+                assert accepted.status_code == 202
+            model, search, extractor = local_providers()
+            assert PostgresResearchWorker(store, model=model, search=search, extractor=extractor, observer=first,
+                                          interrupt_before=["extract"]).run_once()
+            with engine.begin() as connection:
+                connection.execute(text("UPDATE research_runs SET lease_until = now() - interval '1 second'"))
+            assert PostgresResearchWorker(store, model=model, search=search, extractor=extractor,
+                                          observer=second).run_once()
+        finally:
+            first.close()
+            second.close()
+            server.shutdown()
+            thread.join()
+    traces = [ExportTraceServiceRequest.FromString(body) for path, body in received if path == "/v1/traces"]
+    spans = [span for trace in traces for resource in trace.resource_spans for scope in resource.scope_spans
+             for span in scope.spans]
+    submitted = next(span for span in spans if span.name == "research.submit")
+    workers = [span for span in spans if span.name == "research.worker"]
+    assert len(workers) == 2
+    assert all(span.trace_id == submitted.trace_id and span.parent_span_id == submitted.span_id for span in workers)
+    assert search.calls == 1
+    assert all(b"private fixture prompt" not in body and b"fixture-private-token" not in body for _, body in received)
+
+
 def test_metrics_show_one_completion_with_no_job_labels(owned_store):
     from agent_research.observability.metrics import read_research_metrics
     from agent_research.reliability.journal import ExecutionJournal

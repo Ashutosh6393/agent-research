@@ -15,7 +15,8 @@ from agent_research.api.security import ResearchBodyLimit
 from agent_research.config import Settings
 from agent_research.db.session import create_database_engine, create_session_factory, schema_is_ready
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit, SubmissionLimit
-from agent_research.observability.runtime import OFF, Observer
+from agent_research.observability.export import configured_observer
+from agent_research.observability.runtime import Observer
 from agent_research.observability.metrics import register_research_metrics
 from agent_research.research.services.store import ResearchStore
 
@@ -25,6 +26,7 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
                submission_limit: SubmissionLimit | None = None, redis_eval: RedisEval | None = None,
                observer: Observer | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings()
+    recorder = observer if observer is not None else configured_observer(settings, service_name="agent-research-api")
     engine = create_database_engine(settings) if readiness_probe is None and settings.database_url is not None else None
 
     @asynccontextmanager
@@ -33,11 +35,15 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
         try:
             yield
         finally:
-            if engine is not None:
-                engine.dispose()
+            try:
+                if observer is None:
+                    recorder.close()
+            finally:
+                if engine is not None:
+                    engine.dispose()
 
     app = FastAPI(title="agent-research", lifespan=lifespan)
-    app.state.observer = observer or (Observer.offline() if settings.observability_mode == "offline" else OFF)
+    app.state.observer = recorder
     app.state.authenticate = authenticate
     if submission_limit is None and redis_eval is not None:
         submission_limit = RedisSubmissionLimit(redis_eval, limit=settings.submission_limit_per_minute)

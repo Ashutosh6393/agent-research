@@ -12,6 +12,7 @@ from agent_research.config import Settings
 from agent_research.db.session import create_database_engine, create_session_factory, schema_is_ready
 from agent_research.deployment.health import worker_health, write_heartbeat
 from agent_research.llm.cloudflare import create_cloudflare_router
+from agent_research.observability.export import configured_observer
 from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.research.services.store import ResearchStore
 from agent_research.tools.extraction.reader import PageExtractor
@@ -57,11 +58,13 @@ def main() -> int:
         if find_spec("trafilatura") is None:
             raise ValueError("The worker requires the Trafilatura package")
         engine = create_database_engine(settings)
+        recorder = None
         try:
             store = ResearchStore(create_session_factory(engine), settings=settings)
             router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+            recorder = configured_observer(settings, service_name="agent-research-worker")
             worker = PostgresResearchWorker(store, router=router, search=create_tavily_provider(api_key=key),
-                                            extractor=PageExtractor())
+                                            extractor=PageExtractor(), observer=recorder)
             stop = Event()
             heartbeat_stop = Event()
             signal(SIGTERM, lambda *_: stop.set())
@@ -74,7 +77,11 @@ def main() -> int:
                 heartbeat_stop.set()
                 pulse.join()
         finally:
-            engine.dispose()
+            try:
+                if recorder is not None:
+                    recorder.close()
+            finally:
+                engine.dispose()
     except ValidationError:
         logger.error("worker_settings_invalid")
         return 1

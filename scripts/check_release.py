@@ -115,7 +115,9 @@ def main() -> int:
         ("full evaluation", lambda: command(sys.executable, "-m", "scripts.run_evaluation_offline", "--profile", "full")),
     ]
     if args.strict or not args.checks_only:
-        checks.append(("evaluation SDKs", lambda: run_required_pytest("tests/release/test_evaluation_sdks.py")))
+        checks.append(("evaluation and trace SDKs", lambda: run_required_pytest(
+            "tests/release/test_evaluation_sdks.py", "tests/release/test_langfuse_sdk.py",
+        )))
     if not args.checks_only:
         checks.append(("images", build_images))
         checks.append(("container rehearsal", lambda: command(sys.executable, "-m", "scripts.rehearse_release")))
