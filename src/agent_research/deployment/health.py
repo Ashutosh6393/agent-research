@@ -6,7 +6,7 @@ from time import time
 
 from sqlalchemy import Engine, func, select
 
-from agent_research.db.models.recovery import BreakerRow, RunRow
+from agent_research.db.models.recovery import BreakerRow, RunAttemptRow, RunRow
 from agent_research.db.models.research import JobRow
 
 HEARTBEAT = Path("/tmp/agent-research-worker.json")
@@ -44,3 +44,13 @@ def queue_health(engine: Engine) -> dict:
                                        else "degraded" if failures else "closed")
     return {"queued": count, "oldest_wait_seconds": max(0, (now - oldest).total_seconds()) if oldest else 0,
             "providers": providers}
+
+
+def model_spend(engine: Engine) -> dict:
+    actual = RunAttemptRow.actual
+    with engine.connect() as connection:
+        cost, unknown = connection.execute(
+            select(func.sum(actual), func.count() - func.count(actual)).select_from(RunAttemptRow),
+        ).one()
+    return {"known_cost_usd": format(cost.normalize(), "f") if cost is not None else "0",
+            "unknown_cost_attempts": unknown}

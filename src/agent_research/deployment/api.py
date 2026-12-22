@@ -5,13 +5,11 @@ from typing import ContextManager, cast
 
 from fastapi import FastAPI
 from pydantic import SecretStr
-from redis import Redis
-from redis.backoff import NoBackoff
-from redis.retry import Retry
 
 from agent_research.api.routes.research import Authenticate
 from agent_research.config import Settings
 from agent_research.deployment.oidc import authenticate_keycloak, keycloak_keys
+from agent_research.deployment.redis import create_redis_client
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
 from agent_research.main import create_app
 
@@ -30,17 +28,7 @@ def _factory(spec: str, name: str) -> Callable[..., object]:
 
 @contextmanager
 def redis_evaluator(url: SecretStr, timeout_seconds: int) -> Iterator[RedisEval]:
-    try:
-        client = Redis.from_url(
-            url.get_secret_value(),
-            socket_connect_timeout=timeout_seconds,
-            socket_timeout=timeout_seconds,
-            # The script may already have incremented the counter if a reply is lost.
-            retry=Retry(NoBackoff(), 0),
-        )
-    except ValueError:
-        raise ValueError("AGENT_RESEARCH_REDIS_URL is invalid") from None
-    with client:
+    with create_redis_client(url, timeout_seconds) as client:
         yield client.eval
 
 
