@@ -11,6 +11,7 @@ from redis.retry import Retry
 
 from agent_research.api.routes.research import Authenticate
 from agent_research.config import Settings
+from agent_research.deployment.oidc import authenticate_keycloak, keycloak_keys
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
 from agent_research.main import create_app
 
@@ -48,20 +49,28 @@ def create_service(*, settings: Settings | None = None) -> FastAPI:
     if settings.environment != "production":
         return create_app(settings=settings)
 
-    if not settings.auth_factory:
+    issuer, audience = settings.oidc_issuer, settings.oidc_audience
+    if not settings.auth_factory and not (issuer and audience):
         raise ValueError("AGENT_RESEARCH_AUTH_FACTORY is required")
     redis_url = settings.redis_url
     if not redis_url:
         raise ValueError("AGENT_RESEARCH_REDIS_URL is required")
 
-    authenticate = cast(Authenticate, _factory(settings.auth_factory, "AGENT_RESEARCH_AUTH_FACTORY")())
+    authenticate = None
+    keys = None
+    if settings.auth_factory:
+        authenticate = cast(Authenticate, _factory(settings.auth_factory, "AGENT_RESEARCH_AUTH_FACTORY")())
+        if not callable(authenticate):
+            raise ValueError("AGENT_RESEARCH_AUTH_FACTORY must return a caller check")
+    elif issuer and audience:
+        keys = keycloak_keys(issuer, settings.database_timeout_seconds)
     redis_factory: Callable[[SecretStr, int], ContextManager[RedisEval]] = redis_evaluator
     if settings.redis_factory:
         redis_factory = cast(Callable[[SecretStr, int], ContextManager[RedisEval]],
                              _factory(settings.redis_factory, "AGENT_RESEARCH_REDIS_FACTORY"))
-    if not callable(authenticate):
-        raise ValueError("AGENT_RESEARCH_AUTH_FACTORY must return a caller check")
     app = create_app(settings=settings, authenticate=authenticate)
+    if keys is not None and issuer and audience:
+        app.state.authenticate = authenticate_keycloak(issuer, audience, keys, app.state.session_factory)
     original = app.router.lifespan_context
 
     @asynccontextmanager

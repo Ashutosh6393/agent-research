@@ -31,9 +31,17 @@ uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
 
 - Apply `python -m alembic upgrade head` once using the API image and a migration account. The API and worker use runtime database accounts. Both wait for the expected schema (database table layout).
 - Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Portkey settings. The worker image includes Trafilatura (the page reader).
-- The API expects `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to provide a trusted check from bearer token to owner ID. Set `AGENT_RESEARCH_REDIS_URL` for the built-in redis-py client. Set `AGENT_RESEARCH_REDIS_FACTORY=module:factory` if you need to supply your own Redis connection. The factory receives the secret Redis URL and a timeout. The sample test stack uses fixed adapters.
+- Set `AGENT_RESEARCH_OIDC_ISSUER` and `AGENT_RESEARCH_OIDC_AUDIENCE` for Keycloak sign-in. Use `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to supply a different caller check. Set `AGENT_RESEARCH_REDIS_URL` for the built-in redis-py client. Use `AGENT_RESEARCH_REDIS_FACTORY=module:factory` to supply your own Redis connection. The sample test stack uses fixed adapters.
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
+
+## Check Keycloak sign-in locally
+
+Start a local Keycloak dev instance on loopback and create a test realm and user. Add `agent-research-api` to the access token's audience (the API it can call). Configure the login client so it adds that audience only to access tokens. See the [Keycloak Docker guide](https://www.keycloak.org/getting-started/getting-started-docker) and [audience settings](https://www.keycloak.org/docs/latest/server_admin/index.html#_audience).
+
+- Set `AGENT_RESEARCH_OIDC_ISSUER` to the exact realm URL, for example `http://127.0.0.1:58080/realms/agent-research-local`. Set `AGENT_RESEARCH_OIDC_AUDIENCE=agent-research-api`.
+- Apply migrations. Add a row to `oidc_identities` with the exact issuer, Keycloak user ID as `subject`, and an existing `users.id` as `user_id`. Only linked users can call the API. To remove app access, remove the link. This leaves the user's research records in place.
+- Send the signed access token in the `Authorization: Bearer` header. A token for a different API gets `401`. FastAPI fetches public keys from the configured realm. It uses no Keycloak admin credentials.
 
 ## Recover a release
 

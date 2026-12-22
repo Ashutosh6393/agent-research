@@ -25,6 +25,14 @@ class UserRow(IdRow, Timestamped, Base):
     __tablename__ = "users"
 
 
+class OIDCIdentityRow(Base):
+    __tablename__ = "oidc_identities"
+
+    issuer: Mapped[str] = mapped_column(String(512), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+
+
 class JobRow(IdRow, Timestamped, Base):
     __tablename__ = "research_jobs"
     __table_args__ = (Index("ix_research_jobs_user_created", "user_id", "created_at"),)

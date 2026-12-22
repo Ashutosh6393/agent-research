@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     portkey_xai_max_call_usd: Decimal | None = Field(default=None, gt=Decimal(0), le=MAX_BUDGET_USD)
     tavily_api_key: SecretStr | None = None
     auth_factory: str | None = None
+    oidc_issuer: str | None = Field(default=None, min_length=1, max_length=512)
+    oidc_audience: str | None = Field(default=None, min_length=1, max_length=255)
     redis_factory: str | None = None
     redis_url: SecretStr | None = None
 

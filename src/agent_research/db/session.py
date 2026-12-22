@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from agent_research.config import Settings
 
-SCHEMA_REVISION = "0007_evaluation_results"
+SCHEMA_REVISION = "0008_oidc_identities"
 
 
 def create_database_engine(settings: Settings) -> Engine:
