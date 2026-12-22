@@ -1,0 +1,2359 @@
+{
+  "dataset_version": "research-v1",
+  "evaluator_version": "fixed-quality-v1",
+  "profile": "full",
+  "model_version": "fixture-v1",
+  "prompt_version": "fixture-v1",
+  "cases": [
+    {
+      "case_id": "csv-quoting",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "backup-rotation",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "cache-age",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "queue-order",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "log-rotation",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "image-export",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "clock-sync",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "read-replica",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "mail-plans",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "bike-passes",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "ebook-readers",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "workshop-tickets",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "archive-plans",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "museum-membership",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "desk-lamps",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "garden-tools",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "pendulum-length",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "rain-gauges",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "moon-sketches",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "soil-cooling",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "shadow-length",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "pond-clarity",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "shell-measurements",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "bird-counts",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "shop-sales",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "book-orders",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "warehouse-returns",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "seasonal-staffing",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "print-cost",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "market-stalls",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "delivery-window",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "rail-conflict",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "hall-capacity",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "library-opening",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "bridge-length",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "event-start",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "park-area",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "trail-distance",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "rail-gap",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "well-date",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "poster-artist",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "missing-mileage",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "repair-material",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "garden-funding",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "park-hours",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "bus-fare",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "museum-day",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "permit-window",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "ferry-stop",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    },
+    {
+      "case_id": "pool-season",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      }
+    }
+  ]
+}
