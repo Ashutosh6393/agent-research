@@ -31,29 +31,36 @@ def local_url() -> URL:
     return url
 
 
-def worker(url: URL, schema: str, *, pause: bool) -> None:
+STOP_POINTS = ("extract", "synthesize", "verify")
+
+
+def worker(url: URL, schema: str, *, stop_before: str | None, count: int) -> None:
     if re.fullmatch(r"phase5_demo_[0-9a-f]{32}", schema) is None:
         raise SystemExit("Worker access is limited to a temporary demo schema.")
     engine = create_engine(url.update_query_dict({"options": f"-csearch_path={schema}"}), hide_parameters=True)
     try:
-        model, search, extractor, _ = fixed_rail_providers()
+        model, search, extractor, quality = fixed_rail_providers("rail-follow-up")
         store = ResearchStore(create_session_factory(engine))
-        if pause:
+        if stop_before:
             runner = PostgresResearchWorker(store, model=model, search=search, extractor=extractor,
-                                            interrupt_before=["extract"])
+                                            quality_review=quality, interrupt_before=[stop_before])
         else:
             class NoRepeatedSearch:
                 def search(self, query):
                     raise AssertionError("The resumed worker attempted to repeat the saved search")
 
-            runner = PostgresResearchWorker(store, model=model, search=NoRepeatedSearch(), extractor=extractor)
-        if not runner.run_once():
-            raise SystemExit("The worker did not claim the demo job.")
+            runner = PostgresResearchWorker(store, model=model, search=NoRepeatedSearch(), extractor=extractor,
+                                            quality_review=quality)
+        for _ in range(count):
+            if not runner.run_once():
+                raise SystemExit("The worker did not claim the demo job.")
     finally:
         engine.dispose()
 
 
-def demo(url: URL) -> None:
+def demo(url: URL, *, stop_before: str = "extract", count: int = 1) -> int:
+    if stop_before not in STOP_POINTS or not 1 <= count <= 50:
+        raise ValueError("Choose a saved stop point and between 1 and 50 jobs")
     schema = f"phase5_demo_{uuid4().hex}"
     admin = create_engine(url, hide_parameters=True)
     with admin.begin() as connection:
@@ -67,26 +74,35 @@ def demo(url: URL) -> None:
             command.upgrade(config, "head")
             connection.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": owner})
         store = ResearchStore(create_session_factory(engine))
-        job = ExecutionJournal(store).submit(owner, "rail-restart", ResearchRequest(query="When did service stop?"))
-        args = [sys.executable, "-m", "scripts.run_recovery_offline", "--worker-schema", schema]
-        subprocess.run([*args, "--pause"], cwd=ROOT, check=True, timeout=45)
-        before = store.get_job(owner, job)
-        if before.execution is None or store.list_reports(owner, job):
-            raise RuntimeError("The first worker did not leave the run paused")
+        journal = ExecutionJournal(store)
+        jobs = [journal.submit(owner, f"rail-restart-{index}", ResearchRequest(
+            query="When did service stop?", max_iterations=1)) for index in range(count)]
+        args = [sys.executable, "-m", "scripts.run_recovery_offline", "--worker-schema", schema, "--count", str(count)]
+        subprocess.run([*args, "--stop-before", stop_before], cwd=ROOT, check=True, timeout=90)
+        saved_ids = {}
+        for job in jobs:
+            before = store.get_job(owner, job)
+            if before.status != "running" or before.execution is None or store.list_reports(owner, job):
+                raise RuntimeError("The first worker did not leave the run paused")
+            saved_ids[job] = before.execution.execution_id
         # The demo simulates the elapsed lease without making anyone wait.
         with engine.begin() as connection:
             connection.execute(text("UPDATE research_runs SET lease_until = now() - interval '1 second'"))
-        subprocess.run(args, cwd=ROOT, check=True, timeout=45)
-        after = store.get_job(owner, job)
-        reports = store.list_reports(owner, job)
-        if (after.execution is None or after.execution.execution_id != before.execution.execution_id
-                or after.execution.search_count != 1 or len(reports) != 1 or not reports[0].data.sources):
-            raise RuntimeError("The resumed run did not save one cited report")
-        print("A new worker resumed the same execution. It kept the saved search and wrote one cited report.")
-        print(reports[0].data.executive_summary)
-        for source in store.list_sources(owner, job):
-            if source.source_id in reports[0].data.sources:
-                print(source.canonical_url)
+        subprocess.run(args, cwd=ROOT, check=True, timeout=90)
+        for job in jobs:
+            after = store.get_job(owner, job)
+            reports = store.list_reports(owner, job)
+            if (after.execution is None or after.execution.execution_id != saved_ids[job]
+                    or after.execution.search_count != 1 or len(reports) != 1 or reports[0].version != 1
+                    or not reports[0].data.sources or not reports[0].data.key_findings):
+                raise RuntimeError("The resumed run did not save one cited report")
+            if count == 1:
+                print(reports[0].data.executive_summary)
+                for source in store.list_sources(owner, job):
+                    if source.source_id in reports[0].data.sources:
+                        print(source.canonical_url)
+        print(f"Recovered {count}/{count} jobs paused before {stop_before}. Each kept its saved search and one report.")
+        return count
     finally:
         engine.dispose()
         with admin.begin() as connection:
@@ -98,9 +114,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=["restart-after-search"], default="restart-after-search")
     parser.add_argument("--worker-schema", help=argparse.SUPPRESS)
-    parser.add_argument("--pause", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--stop-before", choices=STOP_POINTS)
+    parser.add_argument("--count", type=int, default=1)
     args = parser.parse_args()
     if args.worker_schema:
-        worker(local_url(), args.worker_schema, pause=args.pause)
+        worker(local_url(), args.worker_schema, stop_before=args.stop_before, count=args.count)
     else:
-        demo(local_url())
+        demo(local_url(), stop_before=args.stop_before or "extract", count=args.count)
