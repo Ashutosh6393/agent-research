@@ -17,6 +17,7 @@ dependencies = [
     "pydantic>=2.14.1",
     "pydantic-settings>=2.16.1",
     "psycopg[binary]>=3.2",
+    "redis",
     "sqlalchemy>=2.0,<2.1",
     "uvicorn>=0.34",
 ]

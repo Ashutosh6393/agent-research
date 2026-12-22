@@ -10,6 +10,8 @@ uv run --offline --locked --no-sync python -m scripts.check_release --local --ch
 
 This runs the code and database tests, the safety checks, and both research score sets. There are no model calls.
 
+To include the shared request-limit test, set `AGENT_RESEARCH_TEST_REDIS_URL` to a dedicated Redis server on localhost. The test uses the same local PostgreSQL database setting and starts two API instances with a fixed caller check.
+
 To include Docker, set `AGENT_RESEARCH_PYTHON_IMAGE` and `AGENT_RESEARCH_UV_IMAGE` to cached image references ending in their exact `@sha256:…` IDs. The Docker build also needs the locked Linux packages in the local BuildKit uv cache. The test stack needs cached `postgres:17-alpine` and `redis:7.4-alpine` images.
 
 ```powershell
@@ -29,7 +31,7 @@ uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
 
 - Apply `python -m alembic upgrade head` once using the API image and a migration account. The API and worker use runtime database accounts. Both wait for the expected schema (database table layout).
 - Set `AGENT_RESEARCH_ENVIRONMENT=production` and supply credentials at runtime. Set the worker's Tavily and Portkey settings. The worker image includes Trafilatura (the page reader).
-- The API expects `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to provide a trusted check from bearer token to owner ID. Set `AGENT_RESEARCH_REDIS_FACTORY=module:factory` to supply a context manager for the Redis evaluator. It receives the secret Redis URL and a timeout. Install the approved adapters in the API image. The sample test stack uses fixed adapters.
+- The API expects `AGENT_RESEARCH_AUTH_FACTORY=module:factory` to provide a trusted check from bearer token to owner ID. Set `AGENT_RESEARCH_REDIS_URL` for the built-in redis-py client. Set `AGENT_RESEARCH_REDIS_FACTORY=module:factory` if you need to supply your own Redis connection. The factory receives the secret Redis URL and a timeout. The sample test stack uses fixed adapters.
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
 

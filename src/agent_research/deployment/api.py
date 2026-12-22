@@ -1,9 +1,13 @@
-from collections.abc import Callable
-from contextlib import asynccontextmanager
+from collections.abc import Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from importlib import import_module
 from typing import ContextManager, cast
 
 from fastapi import FastAPI
+from pydantic import SecretStr
+from redis import Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from agent_research.api.routes.research import Authenticate
 from agent_research.config import Settings
@@ -23,6 +27,22 @@ def _factory(spec: str, name: str) -> Callable[..., object]:
     raise ValueError(f"{name} must name an installed module:factory")
 
 
+@contextmanager
+def redis_evaluator(url: SecretStr, timeout_seconds: int) -> Iterator[RedisEval]:
+    try:
+        client = Redis.from_url(
+            url.get_secret_value(),
+            socket_connect_timeout=timeout_seconds,
+            socket_timeout=timeout_seconds,
+            # The script may already have incremented the counter if a reply is lost.
+            retry=Retry(NoBackoff(), 0),
+        )
+    except ValueError:
+        raise ValueError("AGENT_RESEARCH_REDIS_URL is invalid") from None
+    with client:
+        yield client.eval
+
+
 def create_service(*, settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings(_env_file=None)  # type: ignore[unexpected-keyword]
     if settings.environment != "production":
@@ -30,15 +50,15 @@ def create_service(*, settings: Settings | None = None) -> FastAPI:
 
     if not settings.auth_factory:
         raise ValueError("AGENT_RESEARCH_AUTH_FACTORY is required")
-    if not settings.redis_factory:
-        raise ValueError("AGENT_RESEARCH_REDIS_FACTORY is required")
-    if not settings.redis_url:
+    redis_url = settings.redis_url
+    if not redis_url:
         raise ValueError("AGENT_RESEARCH_REDIS_URL is required")
 
     authenticate = cast(Authenticate, _factory(settings.auth_factory, "AGENT_RESEARCH_AUTH_FACTORY")())
-    redis_context = cast(ContextManager[RedisEval], _factory(settings.redis_factory, "AGENT_RESEARCH_REDIS_FACTORY")(
-        settings.redis_url, settings.database_timeout_seconds,
-    ))
+    redis_factory: Callable[[SecretStr, int], ContextManager[RedisEval]] = redis_evaluator
+    if settings.redis_factory:
+        redis_factory = cast(Callable[[SecretStr, int], ContextManager[RedisEval]],
+                             _factory(settings.redis_factory, "AGENT_RESEARCH_REDIS_FACTORY"))
     if not callable(authenticate):
         raise ValueError("AGENT_RESEARCH_AUTH_FACTORY must return a caller check")
     app = create_app(settings=settings, authenticate=authenticate)
@@ -47,7 +67,7 @@ def create_service(*, settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(active_app):
         async with original(active_app):
-            with redis_context as evaluate:
+            with redis_factory(redis_url, settings.database_timeout_seconds) as evaluate:
                 if not callable(evaluate):
                     raise ValueError("AGENT_RESEARCH_REDIS_FACTORY must provide a Redis evaluator")
                 active_app.state.submission_limit = RedisSubmissionLimit(
