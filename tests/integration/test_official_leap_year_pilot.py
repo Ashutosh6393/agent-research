@@ -6,7 +6,9 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from pydantic import BaseModel, SecretStr
+from langchain_core.messages import AIMessage
+from langchain_core.output_parsers.openai_tools import PydanticToolsParser
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
 from agent_research.agent.nodes.reporting import ReportDraft
@@ -22,12 +24,14 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry", "null_conflicts"), [
-    (False, False, False, False, False), (True, False, False, False, False), (True, True, False, False, False),
-    (True, False, True, False, False), (True, False, True, True, False), (False, False, True, True, True),
+@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry", "null_conflicts", "wire_review"), [
+    (False, False, False, False, False, False), (True, False, False, False, False, False),
+    (True, True, False, False, False, False), (True, False, True, False, False, False),
+    (True, False, True, True, False, False), (False, False, True, True, True, False),
+    pytest.param(False, False, True, True, True, True, id="final-review-format"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
-    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts,
+    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
 ):
     requested_hosts = []
     calls: list[type[BaseModel]] = []
@@ -68,6 +72,21 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
                                      model_factory=lambda **_: CutOffReview())
 
+    class FinalReviewReply:
+        def __init__(self, args: dict):
+            self.args = args
+
+        def with_structured_output(self, schema, **options):
+            self.parser = PydanticToolsParser(tools=[schema], first_tool_only=True)
+            return self
+
+        def invoke(self, task):
+            raw = AIMessage(content="", tool_calls=[{"id": "final", "name": "ClaimReviews", "args": self.args}])
+            try:
+                return {"raw": raw, "parsed": self.parser.invoke(raw), "parsing_error": None}
+            except ValidationError as error:
+                return {"raw": raw, "parsed": None, "parsing_error": error}
+
     class Model:
         def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]:
             calls.append(schema)
@@ -80,6 +99,10 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                     {"subquestion_id": year, "query": f"Gregorian leap year {year}"} for year in FACTS
                 ]}
             elif schema is EvidenceReview:
+                if wire_review and calls.count(EvidenceReview) == 1:
+                    return schema.model_validate({"assessments": []}), ModelUsage(
+                        provider="fixture", model="calendar", attempt=1,
+                    )
                 if no_retry and not null_conflicts:
                     if calls.count(EvidenceReview) == 2:
                         return adapter.generate_structured(task, schema)
@@ -97,20 +120,28 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                 ]}
                 if null_conflicts:
                     reply["conflicts"] = None
-            elif schema is FollowUp and review_fails:
+            elif schema is FollowUp and (review_fails or wire_review):
                 reply = {"queries": [{"query": f"Naval Observatory century year {year}", "subquestion_id": year}
                                      for year in FACTS]}
             elif schema is ClaimReviews:
                 excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
                 if use_numbered:
                     numbered = {row["evidence_id"]: row["sentences"] for row in payload["evidence"]}
-                    reply = {"reviews": [
-                        {"index": index, "verdict": "supported", "answered_subquestion_ids": [year], "citations": [
-                            {"evidence_id": key, "sentence": number}
+                    reviews = [
+                        {"index": str(index) if wire_review else index, "verdict": "supported",
+                         "answered_subquestion_ids": None if wire_review else [year], "citations": [
+                            {"evidence_id": key, "sentence": str(number) if wire_review else number}
                             for key in finding["evidence_ids"]
                             for number, sentence in enumerate(numbered[key], start=1) if year in sentence
                         ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
-                    ]}
+                    ]
+                    reply = {"reviews": reviews}
+                    if wire_review:
+                        final_adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
+                            model_factory=lambda **_: FinalReviewReply({"reviews": [*reviews, {"index": "9"}]}))
+                        result = final_adapter.generate_structured(task, schema)
+                        assert [row["index"] for row in payload["claims"]] == [0, 1]
+                        return result
                 elif draft_fails:
                     reply = {"reviews": [
                         {"index": index, "verdict": "supported", "answered_subquestion_ids": list(FACTS),
@@ -196,7 +227,12 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     if no_retry:
         assert result["execution"]["retry_count"] == result["execution"]["fallback_count"] == 0
         failures = [row for row in result["model_events"] if row["kind"] == "failure"]
-        if null_conflicts:
+        if wire_review:
+            assert calls == [ResearchPlan, EvidenceReview, FollowUp, EvidenceReview, ReportDraft, ClaimReviews]
+            assert len(requested_hosts) == 4
+            assert not failures
+            assert result["outcome"] == "completed"
+        elif null_conflicts:
             assert calls == [ResearchPlan, EvidenceReview, ReportDraft, ClaimReviews]
             assert not failures
             assert result["outcome"] == "completed"

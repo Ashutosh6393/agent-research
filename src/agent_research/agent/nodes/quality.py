@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import BeforeValidator, Field, ValidationError, field_validator
 
 from agent_research.research.schemas import Evidence, ResearchClaim
 from agent_research.research.schemas.common import NonBlank, ResearchData, retain_valid_model_rows
@@ -43,9 +43,18 @@ class QuotedEvidence(ResearchData):
     quote: NonBlank
 
 
+def review_number(value: object) -> object:
+    if isinstance(value, str) and value.isascii() and value.isdecimal() and len(value) <= 9:
+        return int(value)
+    return value
+
+
+ReviewNumber = Annotated[int, BeforeValidator(review_number)]
+
+
 class NumberedCitation(ResearchData):
     evidence_id: UUID
-    sentence: int = Field(ge=1, strict=True)
+    sentence: ReviewNumber = Field(ge=1, strict=True)
 
 
 class ConflictReview(ResearchData):
@@ -73,14 +82,37 @@ class FollowUp(ResearchData):
 
 
 class ClaimReview(ResearchData):
-    index: int = Field(ge=0, strict=True)
+    index: ReviewNumber = Field(ge=0, strict=True)
     verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
     citations: list[QuotedEvidence | NumberedCitation] = Field(default_factory=list)
     answered_subquestion_ids: list[NonBlank] = Field(default_factory=list, max_length=25)
 
+    @field_validator("citations", "answered_subquestion_ids", mode="before")
+    @classmethod
+    def empty_optional_array(cls, value: object) -> object:
+        return [] if value is None else value
+
 
 class ClaimReviews(ResearchData):
     reviews: list[ClaimReview] = Field(max_length=25)
+
+    @field_validator("reviews", mode="before")
+    @classmethod
+    def keep_unambiguous_reviews(cls, value: object) -> object:
+        if not isinstance(value, list) or len(value) > 25:
+            return value
+        valid = []
+        invalid_indexes: set[int] = set()
+        for row in value:
+            try:
+                valid.append(ClaimReview.model_validate(row))
+            except ValidationError:
+                index = review_number(row.get("index")) if isinstance(row, Mapping) else None
+                if type(index) is int:
+                    invalid_indexes.add(index)
+        # A malformed review at the same index cannot hide a conflicting verdict.
+        safe = [row for row in valid if row.index not in invalid_indexes]
+        return safe or value
 
 
 def resolve_review_quotes(reviews: list[ClaimReview], sentences: Mapping[UUID, Sequence[str]]) -> list[ClaimReview]:
