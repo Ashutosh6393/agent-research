@@ -38,6 +38,7 @@ class ResearchState(TypedDict):
     hits: NotRequired[list[SearchHit]]
     evidence: NotRequired[list[JsonRecord]]
     draft: NotRequired[JsonRecord]
+    draft_from_excerpt: NotRequired[bool]
     report: NotRequired[JsonRecord]
     queries: NotRequired[list[JsonRecord]]
     coverage: NotRequired[list[JsonRecord]]

@@ -1,13 +1,16 @@
+import logging
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any, Protocol
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent_research.guardrails.text import model_messages
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage
+
+logger = logging.getLogger(__name__)
 
 
 class StructuredClient(Protocol):
@@ -59,8 +62,15 @@ class ConfiguredOpenAIProvider:
         if (getattr(raw, "additional_kwargs", None) or {}).get("refusal"):
             raise ProviderFailure(FailureCode.REFUSAL, operation="model", provider=self._provider)
         if result.get("parsing_error") is not None:
+            finish_reason = (getattr(raw, "response_metadata", None) or {}).get("finish_reason")
+            reason = "output_length" if finish_reason == "length" else "structured_parse"
+            logger.info("invalid_structured_reply schema=%s reason=%s", schema.__name__, reason)
             raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider)
-        reply = schema.model_validate(result.get("parsed"))
+        try:
+            reply = schema.model_validate(result.get("parsed"))
+        except ValidationError:
+            logger.info("invalid_structured_reply schema=%s reason=schema_validation", schema.__name__)
+            raise
         raw_usage = getattr(raw, "usage_metadata", None) or {}
         return reply, ModelUsage(provider=self._provider, model=self.model_id, attempt=1,
                                  input_tokens=raw_usage.get("input_tokens"),

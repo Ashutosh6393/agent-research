@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from collections import Counter
 from typing import Protocol
 from uuid import UUID
@@ -8,6 +9,7 @@ from pydantic import BaseModel, JsonValue
 
 from agent_research.agent.state import JsonRecord, ResearchState, WorkflowStop
 from agent_research.guardrails.text import PAGE_INSTRUCTION, safe_evidence
+from agent_research.reliability.errors import FailureCode
 from agent_research.research.interfaces import StructuredModelProvider
 from agent_research.research.schemas import Evidence, ResearchClaim, ResearchPlan, ResearchRequest
 from agent_research.research.schemas.evidence import ComparisonTable, Disagreement, Viewpoint
@@ -255,7 +257,38 @@ class QualitySteps:
         except WorkflowStop as error:
             if error.outcome == "timed_out":
                 raise
+            logger.info("synthesis_failed execution=%s reason=%s", state["execution_id"], error)
+            if self.retrieval.review_sources and str(error) in {FailureCode.INVALID_REPLY, FailureCode.TIMEOUT}:
+                draft = self._draft_from_excerpt(state)
+                if draft is not None:
+                    return {"draft": draft.model_dump(mode="json"), "draft_from_excerpt": True}
             return {"issues": [*state["issues"], "synthesis_unavailable"]}
+
+    def _draft_from_excerpt(self, state: ResearchState) -> ReportDraft | None:
+        years = named_years(self.calls.request.query)
+        if not years:
+            return None
+        plan = ResearchPlan.model_validate(state["plan"])
+        dates = {question.id: named_years(question.question) for question in plan.sub_questions}
+        institutions = {str(source.source_id) for source in self.retrieval.source_by_content.values()
+                        if institutional_host(source.canonical_url.host)}
+        for row in safe_evidence(state["evidence"], execution_id=state["execution_id"]):
+            item = Evidence.model_validate(row)
+            if str(item.source_id) not in institutions:
+                continue
+            linked_years = set().union(*(dates.get(key, set()) for key in item.associated_subquestion_ids))
+            if not years <= linked_years:
+                continue
+            sentences = re.split(r"(?<=[.!?])\s+", item.content)
+            for context, answer in zip(sentences, sentences[1:]):
+                # A clipped opening sentence can lose the context needed to support the answer.
+                if context[:1].isupper() and answer[-1:] in {".", "!", "?"} and years <= named_years(answer):
+                    statement = f"{context} {answer}"
+                    if not MODEL_LINK.search(statement):
+                        return ReportDraft(findings=[
+                            ResearchClaim(statement=statement, evidence_ids=[item.evidence_id], confidence=0.5),
+                        ])
+        return None
 
     def verify(self, state: ResearchState) -> dict:
         plan = ResearchPlan.model_validate(state["plan"])
@@ -263,7 +296,7 @@ class QualitySteps:
         known = {item.evidence_id: item for item in evidence}
         draft = ReportDraft.model_validate(state.get("draft", {"findings": []}))
         issues = list(state["issues"])
-        recovering = "evidence_review_unavailable" in issues
+        recovering = "evidence_review_unavailable" in issues or state.get("draft_from_excerpt", False)
         disputed = set(self.previous)
         questions = {question.id: question.question for question in plan.sub_questions if question.id not in disputed}
         reviews: list[ClaimReview] = []
@@ -319,6 +352,8 @@ class QualitySteps:
         if recovering and questions and questions.keys() <= covered:
             issues = [issue for issue in issues if issue != "evidence_review_unavailable"]
         report.methodology = f"Searched in {self.retrieval.rounds} round(s) and reviewed claim support."
+        if state.get("draft_from_excerpt"):
+            report.methodology += " Used a saved source passage as the draft for final verification."
         report.disagreements = list(self.previous.values())
         if report.disagreements:
             notes.append("disputed_evidence")

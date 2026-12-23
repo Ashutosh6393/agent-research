@@ -4,10 +4,10 @@ from collections.abc import Mapping
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from agent_research.research.schemas import Evidence, ResearchClaim
-from agent_research.research.schemas.common import NonBlank, ResearchData
+from agent_research.research.schemas.common import NonBlank, ResearchData, retain_valid_model_rows
 from agent_research.research.schemas.planning import PlannedQuery
 
 from .reporting import ReportDraft
@@ -46,6 +46,16 @@ class ConflictReview(ResearchData):
 class EvidenceReview(ResearchData):
     assessments: list[Assessment]
     conflicts: list[ConflictReview] = Field(default_factory=list)
+
+    @field_validator("assessments", mode="before")
+    @classmethod
+    def keep_valid_assessments(cls, value: object) -> object:
+        return retain_valid_model_rows(value, Assessment)
+
+    @field_validator("conflicts", mode="before")
+    @classmethod
+    def keep_valid_conflicts(cls, value: object) -> object:
+        return retain_valid_model_rows(value, ConflictReview)
 
 
 class FollowUp(ResearchData):

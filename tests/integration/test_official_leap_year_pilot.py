@@ -1,14 +1,16 @@
 import json
+import os
 from datetime import datetime, timezone
 from decimal import Decimal
 
 import httpx
 import pytest
-from pydantic import SecretStr
+from pydantic import BaseModel, SecretStr
 
 from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
+from agent_research.agent.nodes.reporting import ReportDraft
 from agent_research.config import Settings
-from agent_research.evaluation.dataset import DEFAULT_DATASET
+from agent_research.evaluation.dataset import DEFAULT_DATASET, load_dataset
 from agent_research.llm.router import ModelRoute, ModelRouter
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage, ResearchPlan, SearchResult, Source
@@ -18,15 +20,21 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-@pytest.mark.parametrize("review_fails", [False, True])
+@pytest.mark.parametrize(("review_fails", "draft_fails"), [(False, False), (True, False), (True, True)])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
-    owned_store, tmp_path, monkeypatch, review_fails,
+    owned_store, tmp_path, monkeypatch, review_fails, draft_fails,
 ):
     requested_hosts = []
-    calls = []
+    calls: list[type[BaseModel]] = []
     authority = "aa.usno.navy.mil"
     extra_url = "https://aa.usno.navy.mil/faq/time"
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    dataset_name = "creator-topics-v3.json" if draft_fails else "creator-topics-v1.json"
+    official_excerpt = official_text()
+    if draft_fails and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
+        dataset = load_dataset(DEFAULT_DATASET.with_name(dataset_name))
+        case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
+        official_excerpt = " ".join(row.aliases[-1] for row in case.findings)
 
     def search(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -39,11 +47,11 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         def extract(self, result: SearchResult) -> Source:
             url = str(result.url)
             return Source(canonical_url=result.url, title=url,
-                          extracted_content=official_text() if url == OFFICIAL_URL else "A page about timekeeping.",
+                          extracted_content=official_excerpt if url == OFFICIAL_URL else "A page about timekeeping.",
                           content_hash=url, extraction_status="success", retrieval_timestamp=now)
 
     class Model:
-        def generate_structured(self, task, schema):
+        def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]:
             calls.append(schema)
             payload = json.loads(task)
             if schema is ResearchPlan:
@@ -67,14 +75,25 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                                      for year in FACTS]}
             elif schema is ClaimReviews:
                 excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
-                reply = {"reviews": [
-                    {"index": index, "verdict": "supported", "citations": [
-                        {"evidence_id": key, "quote": excerpts[key]}
-                        for key in finding["evidence_ids"] if year in excerpts[key]
-                    ], **({"answered_subquestion_ids": list(FACTS)} if review_fails else {})}
-                    for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
-                ]}
+                if draft_fails:
+                    reply = {"reviews": [
+                        {"index": index, "verdict": "supported", "answered_subquestion_ids": list(FACTS),
+                         "citations": [{"evidence_id": key, "quote": finding["statement"]}
+                                       for key in finding["evidence_ids"]]}
+                        for index, finding in enumerate(payload["claims"])
+                    ]}
+                else:
+                    reply = {"reviews": [
+                        {"index": index, "verdict": "supported", "citations": [
+                            {"evidence_id": key, "quote": excerpts[key]}
+                            for key in finding["evidence_ids"] if year in excerpts[key]
+                        ], **({"answered_subquestion_ids": list(FACTS)} if review_fails else {})}
+                        for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
+                    ]}
             else:
+                if draft_fails:
+                    assert schema is ReportDraft
+                    raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="fixture")
                 extra = next(row["evidence_id"] for row in payload["evidence"] if row["content"] == "A page about timekeeping.")
                 coverage = payload["coverage"]
                 if review_fails:
@@ -106,7 +125,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     monkeypatch.setattr(run_benchmark_pilot, "PageExtractor", Reader)
     output = tmp_path / "official-leap-year.jsonl"
     run_benchmark_pilot.main([
-        "--live", "--dataset", str(DEFAULT_DATASET.with_name("creator-topics-v1.json")),
+        "--live", "--dataset", str(DEFAULT_DATASET.with_name(dataset_name)),
         "--case", "gregorian-leap-years", "--strategy", "targeted", "--source-domain", authority,
         "--model-cap", "0.30", "--search-cap", "0.02", "--output", str(output),
     ])
@@ -116,7 +135,14 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     sources = {row["source_id"]: row["canonical_url"] for row in candidate["sources"]}
     evidence = {row["evidence_id"]: row["source_id"] for row in candidate["evidence"]}
     findings = candidate["report"]["key_findings"]
-    assert {row["statement"] for row in findings} == set(FACTS.values())
+    if draft_fails:
+        assert len(findings) == 1
+        assert {"1900", "2000"} <= set(findings[0]["statement"].replace(",", "").split())
+        assert result["scores"]["research_completeness"]["passed_items"] == 2
+        assert "synthesis_unavailable" not in result["issues"]
+        assert calls.count(ReportDraft) == 1 and calls.count(ClaimReviews) == 1
+    else:
+        assert {row["statement"] for row in findings} == set(FACTS.values())
     assert all({sources[evidence[key]] for key in row["evidence_ids"]} == {OFFICIAL_URL} for row in findings)
     assert result["source_domain"] == authority
     assert requested_hosts and all(hosts == [authority] for hosts in requested_hosts)

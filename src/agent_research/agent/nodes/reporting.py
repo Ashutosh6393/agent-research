@@ -1,17 +1,24 @@
 import re
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from agent_research.guardrails.text import PAGE_INSTRUCTION
 from agent_research.research.schemas import Evidence, ResearchClaim, ResearchReport
-from agent_research.research.schemas.common import ResearchData
+from agent_research.research.schemas.common import ResearchData, retain_valid_model_rows
 
 MODEL_LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\]\s*[\[(]|<[^>]+>")
 
 
 class ReportDraft(ResearchData):
     findings: list[ResearchClaim] = Field(max_length=25)
+
+    @field_validator("findings", mode="before")
+    @classmethod
+    def keep_valid_findings(cls, value: object) -> object:
+        if isinstance(value, list) and len(value) > 25:
+            return value
+        return retain_valid_model_rows(value, ResearchClaim)
 
 
 def verify_draft(title: str, questions: dict[str, str], evidence: list[Evidence],
