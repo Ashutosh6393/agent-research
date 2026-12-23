@@ -16,7 +16,7 @@ from agent_research.agent.state import RunLimits, SearchStrategy
 from agent_research.config import Settings
 from agent_research.db.session import create_session_factory
 from agent_research.evaluation.dataset import load_dataset
-from agent_research.evaluation.pilot import pilot_ceiling
+from agent_research.evaluation.pilot import STRATEGIES, pilot_ceiling
 from agent_research.evaluation.runner import CandidateReport, evaluate_report
 from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.research.schemas import ResearchRequest
@@ -28,7 +28,6 @@ from scripts.run_recovery_offline import local_url
 from scripts.run_research_offline import ROOT
 
 DATASET = ROOT / "scripts" / "fixtures" / "benchmark-pilot-v2.json"
-STRATEGIES: tuple[SearchStrategy, ...] = ("broad", "parallel", "targeted")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -38,18 +37,28 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--search-cap", required=True, help="Conservative Tavily spend ceiling per call")
     parser.add_argument("--max-searches", default=4, type=int)
     parser.add_argument("--dataset", default=DATASET, type=Path)
+    parser.add_argument("--case", help="Run only the case with this ID")
+    parser.add_argument("--strategy", choices=STRATEGIES, help="Run only this search strategy")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     dataset = load_dataset(args.dataset)
+    cases = [case for case in dataset.cases if args.case is None or case.id == args.case]
+    if not cases:
+        parser.error("The selected case is not in the dataset")
+    strategies: tuple[SearchStrategy, ...] = (args.strategy,) if args.strategy else STRATEGIES
     if any(not case.sources or any((ref.url.host or "").endswith((".example", ".test", ".invalid"))
-                                   for ref in case.sources) for case in dataset.cases):
+                                   for ref in case.sources) for case in cases):
         parser.error("Use reviewed cases with public reference sources")
     try:
         model_cap = Decimal(args.model_cap)
-        ceiling = pilot_ceiling(len(dataset.cases), model_cap, Decimal(args.search_cap), args.max_searches)
+        ceiling = pilot_ceiling(len(cases), model_cap, Decimal(args.search_cap), args.max_searches,
+                                strategies=strategies)
     except (InvalidOperation, ValueError) as error:
         parser.error(str(error))
-    print(f"{dataset.version}: {len(dataset.cases)} questions, 3 strategies, reserved ceiling ${ceiling:.2f}.")
+    question_label = "question" if len(cases) == 1 else "questions"
+    strategy_label = "strategy" if len(strategies) == 1 else "strategies"
+    print(f"{dataset.version}: {len(cases)} {question_label}, {len(strategies)} {strategy_label}, "
+          f"reserved ceiling ${ceiling:.2f}.")
     if not args.live:
         return
 
@@ -84,8 +93,8 @@ def main(argv: list[str] | None = None) -> None:
                 connection.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": owner})
             store = ResearchStore(create_session_factory(engine), settings=settings)
             extractor = PageExtractor()
-            for case in dataset.cases:
-                for strategy in STRATEGIES:
+            for case in cases:
+                for strategy in strategies:
                     job = store.create_job(owner, ResearchRequest(query=case.question, max_iterations=2,
                                                                   max_budget_usd=model_cap))
                     started = monotonic()

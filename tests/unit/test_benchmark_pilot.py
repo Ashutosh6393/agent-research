@@ -1,6 +1,18 @@
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+
+
+def test_single_report_preview_counts_one_case_and_one_strategy(capsys):
+    from agent_research.evaluation.dataset import DEFAULT_DATASET
+    from scripts.run_benchmark_pilot import main
+
+    dataset = Path(DEFAULT_DATASET).with_name("creator-topics-v1.json")
+    main(["--dataset", str(dataset), "--case", "gregorian-leap-years", "--strategy", "targeted",
+          "--model-cap", "0.30", "--search-cap", "0.02"])
+
+    assert "1 question, 1 strategy, reserved ceiling $0.38" in capsys.readouterr().out
 
 
 def test_two_dollar_preflight_counts_all_arms_and_searches():
