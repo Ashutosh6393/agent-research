@@ -11,6 +11,7 @@ from agent_research.research.schemas.evidence import Disagreement, SourceLink, V
 
 from .dataset import EvaluationCase, EvaluationDataset, Profile
 from .deepeval import JUDGE_METRICS, DeepEvalAdapter
+from .leap_year import GREGORIAN_RULE_KEY, parse_leap_year_facts
 from .quality import check_citations, normalize_statement, supported_parts
 from .results import ScoreResult
 
@@ -124,32 +125,40 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
                 approved[ref_id].add(key)
     expected = {}
     supporting = {}
+    finding_keys: dict[str, set[str]] = {}
+    parse_facts = None
     for finding in case.findings:
         allowed = set().union(*(approved[ref] for ref in finding.references))
         context = set().union(*(approved[ref] for ref in finding.supporting_references))
-        for text in [finding.statement, *finding.aliases]:
-            key = normalize_statement(text)
+        keys = {normalize_statement(text) for text in [finding.statement, *finding.aliases]}
+        if finding.leap_year is not None:
+            keys.add(finding.leap_year.key)
+            parse_facts = parse_leap_year_facts
+        if finding.gregorian_leap_rule:
+            keys.add(GREGORIAN_RULE_KEY)
+            parse_facts = parse_leap_year_facts
+        finding_keys[finding.id] = keys
+        for key in keys:
             expected[key] = expected.get(key, set()) | allowed
             supporting[key] = supporting.get(key, set()) | context
 
     disputes = {item.subquestion_id: item.viewpoints for item in report.disagreements}
     stated = [*report.key_findings, *(view for sides in disputes.values() for view in sides)]
-    citations = check_citations(stated, present, expected, supporting)
+    citations = check_citations(stated, present, expected, supporting, parse_facts)
     valid = [(parts, set(item.evidence_ids)) for item in stated
-             if (parts := supported_parts(item, present, expected, supporting))]
+             if (parts := supported_parts(item, present, expected, supporting, parse_facts))]
     supported = {name for parts, _ in valid for name in parts}
     covered = set()
     for item in case.findings:
         if item.topic in case.disputed_topics:
             continue
-        if any(normalize_statement(text) in supported for text in [item.statement, *item.aliases]):
+        if finding_keys[item.id] & supported:
             covered.add(item.topic)
     for topic in case.disputed_topics:
         views = {normalize_statement(side.statement) for side in disputes.get(topic, [])
                  if check_citations([side], present, expected, supporting).supported_claims}
         expected_views = [item for item in case.findings if item.topic == topic]
-        if all(any(normalize_statement(text) in views for text in [item.statement, *item.aliases])
-               for item in expected_views):
+        if all(finding_keys[item.id] & views for item in expected_views):
             covered.add(topic)
     limitations = [*report.limitations, *(note for finding in report.key_findings for note in finding.limitations)]
     for topic, note in case.gaps.items():
@@ -163,7 +172,7 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
     expected_topics = {item.topic for item in case.findings if item.required} | set(case.gaps)
     findings_present = [
         finding for finding in case.findings
-        if any(normalize_statement(text) in supported for text in [finding.statement, *finding.aliases])
+        if finding_keys[finding.id] & supported
         and (finding.topic not in case.disputed_topics or finding.topic in covered)
     ]
     required_count = sum(finding.required for finding in case.findings)

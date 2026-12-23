@@ -205,6 +205,7 @@
         {
           "id": "divisibility-rule",
           "topic": "rule",
+          "gregorian_leap_rule": true,
           "statement": "Years divisible by 4 are leap years unless they are century years that are not divisible by 400.",
           "aliases": [
             "The Gregorian rule uses multiples of four, skips multiples of 100, and restores multiples of 400.",
@@ -224,6 +225,7 @@
         {
           "id": "1900-status",
           "topic": "1900",
+          "leap_year": {"year": 1900, "is_leap": false},
           "statement": "1900 was not a leap year because it is not divisible by 400.",
           "aliases": [
             "1900 was not a leap year.",
@@ -240,6 +242,7 @@
         {
           "id": "2000-status",
           "topic": "2000",
+          "leap_year": {"year": 2000, "is_leap": true},
           "statement": "2000 was a leap year because it is divisible by 400.",
           "aliases": [
             "2000 was a leap year.",

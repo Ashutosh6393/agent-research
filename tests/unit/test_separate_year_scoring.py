@@ -78,3 +78,59 @@ def test_v4_accepts_the_saved_combined_wording_only_with_support_for_both_senten
     assert evaluate_report(case, report, evidence, sources)["research_completeness"].passed_items == 0
     report.key_findings = [combined.model_copy(update={"statement": text.replace("1900 is not", "1900 is")})]
     assert evaluate_report(case, report, evidence, sources)["research_completeness"].passed_items == 0
+
+
+@pytest.mark.parametrize(("statements", "score"), [
+    (["The year 1900 was not a leap year because it is a centurial year not divisible by 400.",
+      "The year 2000 was a leap year because it meets the criteria as a centurial year that is divisible by 400."], 2),
+    (["1900 was a common year, whereas 2000 included a leap day."], 2),
+    (["2000 had a leap day and 1900 didn't have a leap day."], 2),
+    (["The year 1900 wasn't a leap year."], 1),
+    (["1900 was a leap year, whereas 2000 did not have a leap day."], 0),
+    (["1900 was a common year, whereas 2000 was a common year."], 0),
+    (["2000 had a leap day, but 1900 did not have a leap day because it is divisible by 400."], 0),
+    (["The year 2000 was a leap year because it is not divisible by 400."], 0),
+    (["1900 may not have had a leap day."], 0),
+    (["1900 was a common year. The Moon is made of cheese."], 0),
+    (["1900 was not only a leap year."], 0),
+    (["1900 was a common year, but 1900 was a leap year."], 0),
+    (["null"], 0),
+])
+def test_v4_scores_cited_year_facts_without_adding_answer_phrases(statements, score):
+    dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v4.json"))
+    case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
+    report, evidence, sources = fixture_report(case)
+    rule, year, _ = report.key_findings
+    report.key_findings = [year.model_copy(update={"statement": text}) for text in statements]
+    scores = evaluate_report(case, report, evidence, sources)
+    assert scores["research_completeness"].passed_items == score
+    assert scores["research_completeness"].checked_items == 2
+    if score:
+        assert scores["citation_support"].passed_items == len(statements)
+
+    report.key_findings = [claim.model_copy(update={"evidence_ids": rule.evidence_ids})
+                           for claim in report.key_findings]
+    assert evaluate_report(case, report, evidence, sources)["research_completeness"].passed_items == 0
+
+
+@pytest.mark.parametrize(("statement", "score"), [
+    ("The Gregorian calendar determines leap years by the rule that years evenly divisible by 4 are leap years, "
+     "with the exception of centurial years that are not evenly divisible by 400.", 1),
+    ("In the Gregorian calendar, every year divisible by four is a leap year, except for century years "
+     "not divisible by four hundred.", 1),
+    ("Years divisible by 4 are leap years, except for century years that are divisible by 400.", 0),
+    ("Years divisible by 4 are leap years, except for century years not divisible by 100.", 0),
+    ("Every year divisible by 4 is a leap year.", 0),
+])
+def test_v4_checks_the_complete_calendar_rule_and_its_citation(statement, score):
+    dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v4.json"))
+    case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
+    report, evidence, sources = fixture_report(case)
+    rule, year, _ = report.key_findings
+    paraphrase = rule.model_copy(update={"statement": statement})
+    report.key_findings = [paraphrase]
+    scores = evaluate_report(case, report, evidence, sources)
+    assert scores["supporting_findings"].passed_items == score
+    assert scores["research_completeness"].passed_items == 0
+    report.key_findings = [paraphrase.model_copy(update={"evidence_ids": year.evidence_ids})]
+    assert evaluate_report(case, report, evidence, sources)["supporting_findings"].passed_items == 0

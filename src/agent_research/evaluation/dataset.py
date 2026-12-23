@@ -6,6 +6,8 @@ from pydantic import AnyHttpUrl, Field, model_validator
 
 from agent_research.research.schemas.common import NonBlank, ResearchData
 
+from .leap_year import LeapYearFact
+
 Profile = Literal["fast", "full"]
 Family = Literal["technical", "comparison", "science", "business", "conflict", "gap", "time"]
 DEFAULT_DATASET = Path(__file__).with_name("data") / "research-v1.json"
@@ -32,6 +34,8 @@ class ExpectedFinding(ResearchData):
     references: Annotated[list[NonBlank], Field(min_length=1)]
     required: bool = True
     supporting_references: list[NonBlank] = Field(default_factory=list)
+    leap_year: LeapYearFact | None = None
+    gregorian_leap_rule: bool = False
 
 
 class EvaluationCase(ResearchData):
