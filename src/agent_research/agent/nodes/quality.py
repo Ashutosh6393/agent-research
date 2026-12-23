@@ -26,6 +26,11 @@ class Assessment(ResearchData):
     credibility: Literal["firsthand", "secondhand", "unknown"]
     origin: NonBlank | None = None
 
+    @field_validator("origin", mode="before")
+    @classmethod
+    def blank_origin_is_unknown(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
 
 class Coverage(ResearchData):
     subquestion_id: str
@@ -60,7 +65,7 @@ class EvidenceReview(ResearchData):
     @field_validator("conflicts", mode="before")
     @classmethod
     def keep_valid_conflicts(cls, value: object) -> object:
-        return retain_valid_model_rows(value, ConflictReview)
+        return [] if value is None else retain_valid_model_rows(value, ConflictReview)
 
 
 class FollowUp(ResearchData):

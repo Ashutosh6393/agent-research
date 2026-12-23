@@ -22,12 +22,12 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry"), [
-    (False, False, False, False), (True, False, False, False), (True, True, False, False),
-    (True, False, True, False), (True, False, True, True),
+@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry", "null_conflicts"), [
+    (False, False, False, False, False), (True, False, False, False, False), (True, True, False, False, False),
+    (True, False, True, False, False), (True, False, True, True, False), (False, False, True, True, True),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
-    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry,
+    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts,
 ):
     requested_hosts = []
     calls: list[type[BaseModel]] = []
@@ -72,6 +72,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]:
             calls.append(schema)
             payload = json.loads(task)
+            reply: dict[str, object]
             if schema is ResearchPlan:
                 reply = {"objective": "Explain both years", "sub_questions": [
                     {"id": year, "question": f"Was {year} a Gregorian leap year?"} for year in FACTS
@@ -79,7 +80,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                     {"subquestion_id": year, "query": f"Gregorian leap year {year}"} for year in FACTS
                 ]}
             elif schema is EvidenceReview:
-                if no_retry:
+                if no_retry and not null_conflicts:
                     if calls.count(EvidenceReview) == 2:
                         return adapter.generate_structured(task, schema)
                     return schema.model_validate({"assessments": []}), ModelUsage(
@@ -94,6 +95,8 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                     if payload["sources"][row["source_id"]]["title"] == OFFICIAL_URL
                     for year in row["associated_subquestion_ids"]
                 ]}
+                if null_conflicts:
+                    reply["conflicts"] = None
             elif schema is FollowUp and review_fails:
                 reply = {"queries": [{"query": f"Naval Observatory century year {year}", "subquestion_id": year}
                                      for year in FACTS]}
@@ -191,13 +194,18 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         assert result["outcome"] == "completed"
         assert result["execution"]["quality_counts"]["covered_questions"] == 2
     if no_retry:
-        assert calls == [ResearchPlan, EvidenceReview, FollowUp, EvidenceReview, ReportDraft, ClaimReviews]
-        assert len(requested_hosts) == 4
         assert result["execution"]["retry_count"] == result["execution"]["fallback_count"] == 0
         failures = [row for row in result["model_events"] if row["kind"] == "failure"]
-        assert [(row["step"], row["attempt"], row["reason"]) for row in failures] == [
-            ("EvidenceReview", 4, "output_length"),
-        ]
-        assert sum(Decimal(row["reserved_usd"]) for row in result["model_events"]
-                   if row["reserved_usd"] is not None) == Decimal("0.30")
+        if null_conflicts:
+            assert calls == [ResearchPlan, EvidenceReview, ReportDraft, ClaimReviews]
+            assert not failures
+            assert result["outcome"] == "completed"
+        else:
+            assert calls == [ResearchPlan, EvidenceReview, FollowUp, EvidenceReview, ReportDraft, ClaimReviews]
+            assert len(requested_hosts) == 4
+            assert [(row["step"], row["attempt"], row["reason"]) for row in failures] == [
+                ("EvidenceReview", 4, "output_length"),
+            ]
+            assert sum(Decimal(row["reserved_usd"]) for row in result["model_events"]
+                       if row["reserved_usd"] is not None) == Decimal("0.30")
         assert "private provider payload" not in output.read_text(encoding="utf-8")

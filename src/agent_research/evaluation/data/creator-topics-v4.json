@@ -210,7 +210,8 @@
             "The Gregorian rule uses multiples of four, skips multiples of 100, and restores multiples of 400.",
             "The Gregorian calendar decides leap years by the following rules: years divisible by 4 are leap years, except for centurial years that are not divisible by 400.",
             "Leap Years The Rule: According to the Gregorian calendar, which is the civil calendar in use today, years evenly divisible by 4 are leap years, with the exception of centurial years that are not evenly divisible by 400.",
-            "The Gregorian calendar determines leap years by marking years that are evenly divisible by 4 as leap years, except for centurial years that are not evenly divisible by 400."
+            "The Gregorian calendar determines leap years by marking years that are evenly divisible by 4 as leap years, except for centurial years that are not evenly divisible by 400.",
+            "According to the Gregorian calendar, years evenly divisible by 4 are leap years, except for centurial years that are not evenly divisible by 400."
           ],
           "references": [
             "leap-year-rule"
@@ -227,6 +228,7 @@
           "aliases": [
             "1900 was not a leap year.",
             "1900 was not a leap year, but 2000 was.",
+            "Therefore, 1900 is not a leap year while 2000 is a leap year.",
             "The year 1900 skipped the leap day, while 2000 included it.",
             "This means that the years 1700, 1800, and 1900 are not leap years, while 1600, 2000, and 2400 are leap years.",
             "Therefore, the years 1700, 1800, 1900 and 2100 are not leap years, but 1600, 2000, and 2400 are leap years."
@@ -243,6 +245,7 @@
             "2000 was a leap year.",
             "2000 was a leap year because it is a centurial year that is evenly divisible by 400.",
             "1900 was not a leap year, but 2000 was.",
+            "Therefore, 1900 is not a leap year while 2000 is a leap year.",
             "The year 1900 skipped the leap day, while 2000 included it.",
             "This means that the years 1700, 1800, and 1900 are not leap years, while 1600, 2000, and 2400 are leap years.",
             "Therefore, the years 1700, 1800, 1900 and 2100 are not leap years, but 1600, 2000, and 2400 are leap years."
