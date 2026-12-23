@@ -25,6 +25,14 @@ def institutional_host(host: str | None) -> bool:
     return bool(host and host.endswith(INSTITUTIONAL_SUFFIXES))
 
 
+def matching_year_questions(text: str, years_by_question: dict[str, set[str]], source: Source) -> set[str]:
+    if not years_by_question or not institutional_host(source.canonical_url.host):
+        return set()
+    years = named_years(text)
+    # A matching year makes an excerpt eligible for review, even if another query found it.
+    return {key for key, required in years_by_question.items() if required and required <= years}
+
+
 def excerpt_starts(text: str, years: set[str]) -> list[int]:
     starts = []
     missing = years.copy()
@@ -292,14 +300,15 @@ class Retrieval:
         new_evidence = []
         updates = []
         for key, questions in changes.items():
+            source = self.source_by_content[key]
             if key in self.evidence_by_content:
                 for item in self.evidence_by_content[key]:
-                    combined = sorted(set(item.associated_subquestion_ids) | questions)
+                    matches = matching_year_questions(item.content, years_by_question, source)
+                    combined = sorted(set(item.associated_subquestion_ids) | questions | matches)
                     if combined != item.associated_subquestion_ids:
                         item.associated_subquestion_ids = combined
                         updates.append(item)
                 continue
-            source = self.source_by_content[key]
             sources.append(source)
             excerpts: list[Evidence] = []
             text = source.extracted_content or ""
@@ -310,8 +319,9 @@ class Retrieval:
                 size = min(500, self.excerpt_chars_left)
                 excerpt = text[start:start + size].strip()
                 if excerpt:
+                    matches = matching_year_questions(excerpt, years_by_question, source)
                     excerpts.append(Evidence(source_id=source.source_id, content=excerpt,
-                                             associated_subquestion_ids=sorted(questions)))
+                                             associated_subquestion_ids=sorted(questions | matches)))
                     self.excerpt_chars_left -= len(excerpt)
             self.evidence_by_content[key] = excerpts
             new_evidence.extend(excerpts)
