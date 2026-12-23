@@ -1,4 +1,6 @@
+import re
 from collections import Counter
+from collections.abc import Mapping
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +11,12 @@ from agent_research.research.schemas.common import NonBlank, ResearchData
 from agent_research.research.schemas.planning import PlannedQuery
 
 from .reporting import ReportDraft
+
+YEAR = re.compile(r"\b(?:1[0-9]{3}|20[0-9]{2}|21[0-9]{2})\b")
+
+
+def named_years(text: str) -> set[str]:
+    return set(YEAR.findall(text))
 
 
 class Assessment(ResearchData):
@@ -67,11 +75,13 @@ def eligible_assessments(evidence: list[Evidence], assessments: list[Assessment]
 
 
 def measure_coverage(questions: list[str], evidence: list[Evidence], assessments: list[Assessment],
-                     *, disputed: set[str] | None = None) -> list[Coverage]:
+                     *, disputed: set[str] | None = None,
+                     question_years: Mapping[str, set[str]] | None = None) -> list[Coverage]:
     evidence_by_id = {item.evidence_id: item for item in evidence}
     rows = eligible_assessments(evidence, assessments)
     result = []
     for question in questions:
+        years = question_years.get(question, set()) if question_years else set()
         origins: set[str] = set()
         texts: set[str] = set()
         sources: set[UUID] = set()
@@ -83,6 +93,8 @@ def measure_coverage(questions: list[str], evidence: list[Evidence], assessments
             if row.credibility == "unknown":
                 continue
             item = evidence_by_id[row.evidence_id]
+            if years and not years <= named_years(item.content):
+                continue
             firsthand |= row.credibility == "firsthand"
             origin, excerpt = normalized(row.origin), normalized(item.content)
             if origin in origins or excerpt in texts or item.source_id in sources:

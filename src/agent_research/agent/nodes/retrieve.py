@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from agent_research.agent.state import ResearchState, RunLimits, SearchHit, SearchStrategy
@@ -15,13 +16,40 @@ from agent_research.tools.extraction.reader import ExtractionFailure
 from agent_research.tools.search.normalize import clean_query, clean_url
 from agent_research.tools.search.tavily import SearchFailure
 
-from .quality import normalized
+from .quality import YEAR, named_years, normalized
+
+INSTITUTIONAL_SUFFIXES = (".gov", ".mil", ".edu", ".gov.uk", ".ac.uk", ".gov.au", ".edu.au", ".gc.ca")
+
+
+def institutional_host(host: str | None) -> bool:
+    return bool(host and host.endswith(INSTITUTIONAL_SUFFIXES))
+
+
+def excerpt_starts(text: str, years: set[str]) -> list[int]:
+    starts = []
+    missing = years.copy()
+    if missing:
+        for match in YEAR.finditer(text):
+            if match[0] not in missing:
+                continue
+            start = max(0, match.start() - 175)
+            starts.append(start)
+            missing.difference_update(YEAR.findall(text[start:start + 500]))
+            if len(starts) == 2 or not missing:
+                break
+    for start in (0, 500):
+        if len(starts) == 2:
+            break
+        if start < len(text) and start not in starts:
+            starts.append(start)
+    return starts
 
 
 class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
                  extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float],
-                 retry: RetryPolicy | None = None, *, strategy: SearchStrategy | None = None):
+                 retry: RetryPolicy | None = None, *, strategy: SearchStrategy | None = None,
+                 review_sources: bool = False):
         self.store = store
         self.owner = owner
         self.job = job
@@ -31,6 +59,7 @@ class Retrieval:
         self.time_left = time_left
         self.retry = retry
         self.strategy = strategy
+        self.review_sources = review_sources
         self.retry_count = 0
         self.search_count = 0
         self.extraction_count = 0
@@ -100,20 +129,38 @@ class Retrieval:
         if not groups:
             return {"hits": [], "issues": issues + ["no_usable_query"]}
 
-        available = self.limits.searches - self.search_count
+        available = max(0, self.limits.searches - self.search_count)
         if len(groups) > available:
             issues.append("search_limit")
+        selected = list(groups.items())
+        if self.review_sources:
+            first_queries = []
+            alternatives = []
+            scheduled: set[str] = set()
+            for entry in selected:
+                questions = set(entry[1][1])
+                if questions - scheduled:
+                    first_queries.append(entry)
+                    scheduled.update(questions)
+                else:
+                    alternatives.append(entry)
+            selected = first_queries + alternatives
+            if (self.rounds == 0 and self.strategy in {None, "targeted"} and available > 1
+                    and ResearchRequest.model_validate(state["request"]).max_iterations > 1):
+                # Reserve part of the search budget for gaps found by evidence review.
+                available = (available + 1) // 2
+        round_limit = self.search_count + available
         if available > 0:
             self.rounds += 1
-        selected = list(groups.items())[:available]
+        selected = selected[:available]
         batch = self._benchmark_batch([query for _, (query, _) in selected]) if self.strategy and selected else None
         for index, (key, (query, questions)) in enumerate(selected):
-            if batch is None and self.search_count >= self.limits.searches:
+            if batch is None and self.search_count >= round_limit:
                 issues.append("search_limit")
                 break
             self.tried.add(key)
             try:
-                results = self._search(query) if batch is None else batch[index]
+                results = self._search(query, limit=round_limit) if batch is None else batch[index]
                 if isinstance(results, (SearchFailure, ProviderFailure)):
                     raise results
             except (SearchFailure, ProviderFailure) as error:
@@ -165,20 +212,20 @@ class Retrieval:
             pending = [pool.submit(copy_context().run, search, query) for query in queries]
             return [item.result() for item in pending]
 
-    def _search(self, query: str) -> list[SearchResult]:
+    def _search(self, query: str, *, limit: int) -> list[SearchResult]:
         authorize_tool("search")
         before = self.search_count
 
         def send() -> list[SearchResult]:
             remaining = self.time_left()
-            if self.search_count >= self.limits.searches:
+            if self.search_count >= limit:
                 raise SearchFailure("search_limit")
             self.search_count += 1
             self.retry_count += int(self.search_count - before > 1)
             bounded = getattr(self.search, "search_with_timeout", None)
             return bounded(query, timeout_seconds=remaining) if bounded else self.search.search(query)
 
-        if self.retry is not None and before + 1 < self.limits.searches:
+        if self.retry is not None and before + 1 < limit:
             return self.retry.run(send, deadline=self.retry.clock() + self.time_left(), kind="search", provider="search")
         return send()
 
@@ -201,7 +248,13 @@ class Retrieval:
     def read(self, state: ResearchState) -> dict:
         issues = list(state["issues"])
         changes: dict[str, set[str]] = {}
-        for hit in state["hits"]:
+        hits = state["hits"]
+        years_by_question: dict[str, set[str]] = {}
+        if self.review_sources:
+            hits = sorted(hits, key=lambda hit: not institutional_host(urlsplit(str(hit["result"]["url"])).hostname))
+            plan = ResearchPlan.model_validate(state["plan"])
+            years_by_question = {item.id: named_years(item.question) for item in plan.sub_questions}
+        for hit in hits:
             result = SearchResult.model_validate(hit["result"])
             try:
                 authorize_page(result, self.approved_pages)
@@ -250,7 +303,10 @@ class Retrieval:
             sources.append(source)
             excerpts: list[Evidence] = []
             text = source.extracted_content or ""
-            for start in range(0, min(1000, len(text)), 500):
+            years = set().union(*(years_by_question.get(question, set()) for question in questions))
+            if not years and self.review_sources and institutional_host(source.canonical_url.host):
+                years = set().union(*years_by_question.values())
+            for start in excerpt_starts(text, years):
                 size = min(500, self.excerpt_chars_left)
                 excerpt = text[start:start + size].strip()
                 if excerpt:

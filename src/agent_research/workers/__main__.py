@@ -64,7 +64,8 @@ def main() -> int:
             router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
             recorder = configured_observer(settings, service_name="agent-research-worker")
             worker = PostgresResearchWorker(store, router=router, search=create_tavily_provider(api_key=key),
-                                            extractor=PageExtractor(), observer=recorder)
+                                            extractor=PageExtractor(), quality_review=router.primary.client,
+                                            observer=recorder)
             stop = Event()
             heartbeat_stop = Event()
             signal(SIGTERM, lambda *_: stop.set())
