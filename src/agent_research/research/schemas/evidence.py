@@ -15,9 +15,13 @@ class SearchResult(ResearchData):
     retrieved_at: Timestamp
 
 
-class Source(ResearchData):
-    source_id: UUID = Field(default_factory=uuid4)
+class SourceLink(ResearchData):
+    source_id: UUID
     canonical_url: AnyHttpUrl
+
+
+class Source(SourceLink):
+    source_id: UUID = Field(default_factory=uuid4)
     title: NonBlank
     domain: NonBlank | None = None
     extracted_content: NonBlank | None = None

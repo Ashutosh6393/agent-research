@@ -1,0 +1,49 @@
+{
+  "version": "public-pilot-v2",
+  "cases": [
+    {
+      "id": "redis-ttl-missing-and-persistent",
+      "family": "technical",
+      "question": "Starting with Redis 2.8, what does TTL return when a key is missing, and when it exists but has no expiration?",
+      "sources": [
+        {
+          "id": "redis-docs",
+          "url": "https://redis.io/docs/latest/commands/ttl/",
+          "title": "Redis TTL command",
+          "origin": "Redis",
+          "passage": "The command returns -2 if the key does not exist. The command returns -1 if the key exists but has no associated expire.",
+          "reviewed_alternatives": [
+            {
+              "url": "https://www.cnblogs.com/liuchuanfeng/p/6652284.html",
+              "passage": "当 key 不存在时，返回 -2 。 当 key 存在但没有设置剩余生存时间时，返回 -1 。"
+            },
+            {
+              "url": "http://edu.jb51.net/redis/redis-keys-ttl.html",
+              "passage": "当 key 不存在时，返回 -2 。 当 key 存在但没有设置剩余生存时间时，返回 -1 。"
+            }
+          ]
+        }
+      ],
+      "findings": [
+        {
+          "id": "missing",
+          "topic": "missing",
+          "statement": "TTL returns -2 if the key does not exist.",
+          "aliases": ["For a missing key, TTL returns -2.", "When a key is missing, TTL returns -2."],
+          "references": ["redis-docs"]
+        },
+        {
+          "id": "persistent",
+          "topic": "persistent",
+          "statement": "TTL returns -1 if the key exists but has no expiration.",
+          "aliases": [
+            "For an existing key with no expiration, TTL returns -1.",
+            "When a key exists but has no expiration, TTL returns -1.",
+            "When a key exists but has no expiration set, TTL returns -1."
+          ],
+          "references": ["redis-docs"]
+        }
+      ]
+    }
+  ]
+}

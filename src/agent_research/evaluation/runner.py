@@ -1,3 +1,5 @@
+from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -5,7 +7,7 @@ from pydantic import Field
 
 from agent_research.research.schemas import Evidence, ResearchClaim, ResearchPlan, ResearchReport, SearchResult, Source
 from agent_research.research.schemas.common import NonBlank, ResearchData
-from agent_research.research.schemas.evidence import Disagreement, Viewpoint
+from agent_research.research.schemas.evidence import Disagreement, SourceLink, Viewpoint
 
 from .dataset import EvaluationCase, EvaluationDataset, Profile
 from .deepeval import JUDGE_METRICS, DeepEvalAdapter
@@ -96,18 +98,30 @@ def fixture_report(case: EvaluationCase) -> tuple[ResearchReport, list[Evidence]
     return report, list(evidence_index.values()), list(source_index.values())
 
 
-def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list[Evidence], sources: list[Source],
+def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list[Evidence],
+                    sources: Sequence[SourceLink],
                     *, judge: DeepEvalAdapter | None = None) -> dict[str, ScoreResult]:
     report = ResearchReport.model_validate(report)
     source_index = {source.source_id: source for source in sources}
     references = {str(ref.url): ref for ref in case.sources}
+    reviewed: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for ref in case.sources:
+        if ref.suitable:
+            for alternate in ref.reviewed_alternatives:
+                reviewed[str(alternate.url)].append((ref.id, " ".join(alternate.passage.casefold().split())))
     present = {item.evidence_id: item for item in evidence
                if item.source_id in source_index and item.source_id in report.sources}
     approved: dict[str, set[UUID]] = {ref.id: set() for ref in case.sources}
     for key, excerpt in present.items():
-        ref = references.get(str(source_index[excerpt.source_id].canonical_url))
-        if ref is not None and normalize_statement(ref.passage) in normalize_statement(excerpt.content):
+        url = str(source_index[excerpt.source_id].canonical_url)
+        ref = references.get(url)
+        text = " ".join(excerpt.content.casefold().split())
+        if ref is not None and normalize_statement(ref.passage) in text.rstrip("."):
             approved[ref.id].add(key)
+        for ref_id, passage in reviewed.get(url, []):
+            # A reviewed passage fills the original source slot.
+            if passage in text:
+                approved[ref_id].add(key)
     expected = {}
     for finding in case.findings:
         allowed = set().union(*(approved[ref] for ref in finding.references))

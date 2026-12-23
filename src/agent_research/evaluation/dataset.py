@@ -11,13 +11,17 @@ Family = Literal["technical", "comparison", "science", "business", "conflict", "
 DEFAULT_DATASET = Path(__file__).with_name("data") / "research-v1.json"
 
 
-class Reference(ResearchData):
-    id: NonBlank
+class ReviewedPassage(ResearchData):
     url: AnyHttpUrl
+    passage: NonBlank
+
+
+class Reference(ReviewedPassage):
+    id: NonBlank
     title: NonBlank
     origin: NonBlank
-    passage: NonBlank
     suitable: bool = True
+    reviewed_alternatives: list[ReviewedPassage] = Field(default_factory=list)
 
 
 class ExpectedFinding(ResearchData):

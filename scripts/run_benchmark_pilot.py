@@ -27,7 +27,7 @@ from agent_research.tools.search.tavily import create_tavily_provider
 from scripts.run_recovery_offline import local_url
 from scripts.run_research_offline import ROOT
 
-DATASET = ROOT / "scripts" / "fixtures" / "benchmark-pilot-v1.json"
+DATASET = ROOT / "scripts" / "fixtures" / "benchmark-pilot-v2.json"
 STRATEGIES: tuple[SearchStrategy, ...] = ("broad", "parallel", "targeted")
 
 
