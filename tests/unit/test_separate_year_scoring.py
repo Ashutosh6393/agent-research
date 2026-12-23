@@ -1,4 +1,6 @@
-from agent_research.evaluation.dataset import EvaluationCase
+import pytest
+
+from agent_research.evaluation.dataset import DEFAULT_DATASET, EvaluationCase, load_dataset
 from agent_research.evaluation.runner import evaluate_report, fixture_report
 
 
@@ -31,3 +33,27 @@ def test_required_years_score_separately_and_context_cannot_replace_the_rule():
 
     report.key_findings[0] = rule.model_copy(update={"evidence_ids": included.evidence_ids})
     assert evaluate_report(case, report, evidence, sources)["supporting_findings"].passed_items == 0
+
+
+@pytest.mark.parametrize(("statements", "score"), [
+    (["1900 was not a leap year."], 1),
+    (["2000 was a leap year."], 1),
+    (["1900 was not a leap year, but 2000 was."], 2),
+    (["1900 was a leap year.", "2000 was not a leap year."], 0),
+    (["null"], 0),
+    ([], 0),
+])
+def test_v4_checks_each_year_and_its_citation(statements, score):
+    dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v4.json"))
+    case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
+    report, evidence, sources = fixture_report(case)
+    rule, year, _ = report.key_findings
+    report.key_findings = [year.model_copy(update={"statement": text}) for text in statements]
+
+    result = evaluate_report(case, report, evidence, sources)
+    assert result["research_completeness"].passed_items == score
+    assert result["research_completeness"].checked_items == 2
+
+    report.key_findings = [claim.model_copy(update={"evidence_ids": rule.evidence_ids})
+                           for claim in report.key_findings]
+    assert evaluate_report(case, report, evidence, sources)["research_completeness"].passed_items == 0

@@ -253,6 +253,10 @@ class QualitySteps:
     def synthesize(self, state: ResearchState) -> dict:
         task = self.calls.synthesis_task(state)
         if not self.calls.can_reserve([(self.calls.model, task), (self.reviewer, task)]):
+            if self.retrieval.review_sources and self.calls.can_reserve([(self.reviewer, task)]):
+                draft = self._draft_from_excerpt(state)
+                if draft is not None:
+                    return {"draft": draft.model_dump(mode="json"), "draft_from_excerpt": True}
             return {"issues": [*state["issues"], "synthesis_budget_limit"]}
         try:
             return self.calls.synthesize(state)

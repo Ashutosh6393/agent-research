@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent_research.guardrails.text import model_messages
-from agent_research.reliability.errors import FailureCode, ProviderFailure
+from agent_research.reliability.errors import FailureCode, ProviderFailure, ReplyFailureReason
 from agent_research.research.schemas import ModelUsage
 
 logger = logging.getLogger(__name__)
@@ -61,16 +61,21 @@ class ConfiguredOpenAIProvider:
         raw = result.get("raw")
         if (getattr(raw, "additional_kwargs", None) or {}).get("refusal"):
             raise ProviderFailure(FailureCode.REFUSAL, operation="model", provider=self._provider)
-        if result.get("parsing_error") is not None:
+        if (parsing_error := result.get("parsing_error")) is not None:
             finish_reason = (getattr(raw, "response_metadata", None) or {}).get("finish_reason")
-            reason = "output_length" if finish_reason == "length" else "structured_parse"
+            reason: ReplyFailureReason = "structured_parse"
+            if finish_reason == "length":
+                reason = "output_length"
+            elif isinstance(parsing_error, ValidationError):
+                reason = "schema_validation"
             logger.info("invalid_structured_reply schema=%s reason=%s", schema.__name__, reason)
-            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider)
+            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider, reason=reason)
         try:
             reply = schema.model_validate(result.get("parsed"))
         except ValidationError:
             logger.info("invalid_structured_reply schema=%s reason=schema_validation", schema.__name__)
-            raise
+            raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider,
+                                  reason="schema_validation") from None
         raw_usage = getattr(raw, "usage_metadata", None) or {}
         return reply, ModelUsage(provider=self._provider, model=self.model_id, attempt=1,
                                  input_tokens=raw_usage.get("input_tokens"),

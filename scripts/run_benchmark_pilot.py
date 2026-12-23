@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import monotonic
@@ -19,6 +20,7 @@ from agent_research.evaluation.dataset import load_dataset
 from agent_research.evaluation.pilot import STRATEGIES, pilot_ceiling
 from agent_research.evaluation.runner import CandidateReport, evaluate_report
 from agent_research.llm.cloudflare import create_cloudflare_router
+from agent_research.llm.router import RouteEvent
 from agent_research.research.schemas import ResearchRequest
 from agent_research.research.services.run import run_research
 from agent_research.research.services.store import ResearchStore
@@ -40,6 +42,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--case", help="Run only the case with this ID")
     parser.add_argument("--strategy", choices=STRATEGIES, help="Run only this search strategy")
     parser.add_argument("--source-domain", help="Restrict searches to this exact public host name")
+    parser.add_argument("--no-retry", action="store_true", help="Disable repeat calls and model fallback")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     dataset = load_dataset(args.dataset)
@@ -70,6 +73,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("Set --output to a new local file to keep the results")
     try:
         router = create_cloudflare_router(settings)
+        if args.no_retry:
+            router.allow_recovery = False
         search = create_tavily_provider(api_key=settings.tavily_api_key, basic_only=True,
                                         include_domains=(args.source_domain,) if args.source_domain else ())
     except ValueError as error:
@@ -80,6 +85,14 @@ def main(argv: list[str] | None = None) -> None:
     ):
         parser.error("The report cap must allow six calls at either configured route's maximum cost")
     url = local_url()
+    events: list[RouteEvent] = []
+    previous_observer = router.on_event
+
+    def record(event: RouteEvent) -> None:
+        events.append(event)
+        previous_observer(event)
+
+    router.on_event = record
     schema = f"benchmark_{uuid4().hex}"
     admin = create_engine(url, hide_parameters=True)
     engine = create_engine(url.update_query_dict({"options": f"-csearch_path={schema}"}), hide_parameters=True)
@@ -97,6 +110,7 @@ def main(argv: list[str] | None = None) -> None:
             extractor = PageExtractor()
             for case in cases:
                 for strategy in strategies:
+                    events.clear()
                     job = store.create_job(owner, ResearchRequest(query=case.question, max_iterations=2,
                                                                   max_budget_usd=model_cap))
                     started = monotonic()
@@ -113,6 +127,8 @@ def main(argv: list[str] | None = None) -> None:
                         "outcome": result.outcome, "issues": result.issues, "seconds": round(elapsed, 3),
                         "execution": execution.model_dump(mode="json") if execution else None,
                         "usage": [item.model_dump(mode="json") for item in usage],
+                        "model_events": [{**asdict(event), "reserved_usd": str(event.reserved_usd)
+                                          if event.reserved_usd is not None else None} for event in events],
                         "ceiling_usd": str(ceiling),
                     }
                     if result.report:

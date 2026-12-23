@@ -297,7 +297,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
 
             router = ModelRouter(primary=wrap_route(router.primary),
                                  backup=wrap_route(router.backup) if router.backup else None,
-                                 breaker=router.breaker, retry=router.retry, on_event=router.on_event)
+                                 breaker=router.breaker, retry=router.retry, on_event=router.on_event,
+                                 allow_recovery=router.allow_recovery)
         else:
             def estimate(task: str, tokens: int) -> Decimal | None:
                 estimator = getattr(model, "estimate_cost", None)
@@ -327,7 +328,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
 
     calls = ModelCalls(model, store, owner_id, job_id, request, limits, time_left, router)
     retrieval = Retrieval(store, owner_id, job_id, search, extractor, limits, time_left,
-                          retry=router.retry if router is not None else None, strategy=search_strategy,
+                          retry=router.retry if router is not None and router.allow_recovery else None,
+                          strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
     state: ResearchState = {
         "format_version": 2, "job_id": str(job_id), "execution_id": str(start.execution_id),

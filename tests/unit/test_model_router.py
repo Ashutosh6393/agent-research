@@ -1,4 +1,5 @@
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -79,6 +80,38 @@ def test_retry_and_backup_share_the_same_budget():
     assert calls == ["openai"]
 
 
+@pytest.mark.parametrize("code", [FailureCode.INVALID_REPLY, FailureCode.TIMEOUT, FailureCode.QUOTA])
+def test_no_retry_leaves_budget_for_draft_and_review(code):
+    from dataclasses import replace
+
+    from agent_research.reliability.budget import RunBudget
+
+    router, calls, events = fixture_router(code)
+    router.primary = replace(router.primary, estimate=lambda *_: Decimal("0.05"))
+    router.backup = None if router.backup is None else replace(router.backup, estimate=lambda *_: Decimal("0.05"))
+    router.allow_recovery = False
+
+    def block_repeat_after_reservation(event):
+        if event.kind in {"retry", "repair", "fallback"}:
+            raise ProviderFailure(code, operation="model", provider=event.provider)
+        events.append(event)
+
+    router.on_event = block_repeat_after_reservation
+    budget = RunBudget(Decimal("0.30"))
+    for _ in range(3):
+        budget.reserve(Decimal("0.05"), provider="openai")
+
+    with pytest.raises(ProviderFailure) as error:
+        router.route("review evidence", ResearchPlan, deadline=5, budget=budget)
+
+    assert error.value.code is code
+    assert calls == ["openai"]
+    assert budget.reserved == Decimal("0.20")
+    budget.reserve(Decimal("0.05"), provider="openai")
+    budget.reserve(Decimal("0.05"), provider="openai")
+    assert budget.reserved == Decimal("0.30")
+
+
 def test_openai_quota_error_uses_the_provider_code_and_hides_the_raw_message():
     import httpx2
     from openai import RateLimitError
@@ -103,3 +136,57 @@ def test_openai_quota_error_uses_the_provider_code_and_hides_the_raw_message():
     with pytest.raises(ProviderFailure, match="^quota_exhausted$") as error:
         provider.generate_structured("plan", ResearchPlan)
     assert error.value.code is FailureCode.QUOTA
+
+
+@pytest.mark.parametrize(("finish", "parsing_error", "reason"), [
+    ("length", True, "output_length"),
+    ("tool_calls", True, "structured_parse"),
+    ("tool_calls", False, "schema_validation"),
+])
+def test_failed_evidence_review_reports_safe_reason(finish, parsing_error, reason, caplog):
+    from pydantic import SecretStr
+
+    from agent_research.agent.nodes.quality import EvidenceReview
+    from agent_research.llm.openai import create_openai_provider
+
+    class Client:
+        def with_structured_output(self, schema, **options):
+            return self
+
+        def invoke(self, task):
+            return {"raw": SimpleNamespace(response_metadata={"finish_reason": finish},
+                                           content="private reply marker"),
+                    "parsed": {"assessments": [{"evidence_id": "private invalid ID"}]},
+                    "parsing_error": ValueError("private error marker") if parsing_error else None}
+
+    provider = create_openai_provider(model_id="fixture", api_key=SecretStr("private key marker"),
+                                      model_factory=lambda **_: Client())
+    with caplog.at_level("INFO"), pytest.raises(ProviderFailure, match="^invalid_model_reply$") as error:
+        provider.generate_structured("private prompt marker", EvidenceReview)
+    assert error.value.reason == reason
+    assert "private" not in caplog.text
+
+
+def test_adapter_keeps_schema_failure_reported_by_provider_parser():
+    from pydantic import SecretStr, ValidationError
+
+    from agent_research.agent.nodes.quality import EvidenceReview
+    from agent_research.llm.openai import create_openai_provider
+
+    class Client:
+        def with_structured_output(self, schema, **options):
+            return self
+
+        def invoke(self, task):
+            try:
+                EvidenceReview.model_validate({"assessments": [{"evidence_id": "private invalid ID"}]})
+            except ValidationError as error:
+                return {"raw": SimpleNamespace(response_metadata={"finish_reason": "tool_calls"}),
+                        "parsed": None, "parsing_error": error}
+            pytest.fail("Fixture must fail validation")
+
+    provider = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
+                                      model_factory=lambda **_: Client())
+    with pytest.raises(ProviderFailure, match="^invalid_model_reply$") as error:
+        provider.generate_structured("review", EvidenceReview)
+    assert error.value.reason == "schema_validation"

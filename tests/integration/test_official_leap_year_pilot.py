@@ -2,6 +2,7 @@ import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -11,6 +12,7 @@ from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, Fol
 from agent_research.agent.nodes.reporting import ReportDraft
 from agent_research.config import Settings
 from agent_research.evaluation.dataset import DEFAULT_DATASET, load_dataset
+from agent_research.llm.openai import create_openai_provider
 from agent_research.llm.router import ModelRoute, ModelRouter
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage, ResearchPlan, SearchResult, Source
@@ -20,10 +22,12 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered"),
-                         [(False, False, False), (True, False, False), (True, True, False), (True, False, True)])
+@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry"), [
+    (False, False, False, False), (True, False, False, False), (True, True, False, False),
+    (True, False, True, False), (True, False, True, True),
+])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
-    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered,
+    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry,
 ):
     requested_hosts = []
     calls: list[type[BaseModel]] = []
@@ -53,6 +57,17 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                           extracted_content=official_excerpt if url == OFFICIAL_URL else "A page about timekeeping.",
                           content_hash=url, extraction_status="success", retrieval_timestamp=now)
 
+    class CutOffReview:
+        def with_structured_output(self, schema, **options):
+            return self
+
+        def invoke(self, task):
+            return {"raw": SimpleNamespace(response_metadata={"finish_reason": "length"}), "parsed": None,
+                    "parsing_error": ValueError("private provider payload")}
+
+    adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
+                                     model_factory=lambda **_: CutOffReview())
+
     class Model:
         def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]:
             calls.append(schema)
@@ -64,6 +79,12 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                     {"subquestion_id": year, "query": f"Gregorian leap year {year}"} for year in FACTS
                 ]}
             elif schema is EvidenceReview:
+                if no_retry:
+                    if calls.count(EvidenceReview) == 2:
+                        return adapter.generate_structured(task, schema)
+                    return schema.model_validate({"assessments": []}), ModelUsage(
+                        provider="fixture", model="calendar", attempt=1,
+                    )
                 if review_fails:
                     raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="fixture")
                 reply = {"assessments": [
@@ -126,7 +147,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                         cloudflare_openai_max_call_usd=Decimal("0.05"), cloudflare_xai_max_call_usd=Decimal("0.05"))
     monkeypatch.setattr(run_benchmark_pilot, "Settings", lambda: settings)
     def stop_on_failure(event):
-        if review_fails and event.kind == "failure":
+        if review_fails and not no_retry and event.kind == "failure":
             raise ProviderFailure(event.code, operation="model", provider=event.provider)
 
     monkeypatch.setattr(run_benchmark_pilot, "create_cloudflare_router",
@@ -140,6 +161,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         "--live", "--dataset", str(DEFAULT_DATASET.with_name(dataset_name)),
         "--case", "gregorian-leap-years", "--strategy", "targeted", "--source-domain", authority,
         "--model-cap", "0.30", "--search-cap", "0.02", "--output", str(output),
+        *(["--no-retry"] if no_retry else []),
     ])
 
     result = json.loads(output.read_text(encoding="utf-8"))
@@ -168,3 +190,14 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         assert calls.count(EvidenceReview) == 2
         assert result["outcome"] == "completed"
         assert result["execution"]["quality_counts"]["covered_questions"] == 2
+    if no_retry:
+        assert calls == [ResearchPlan, EvidenceReview, FollowUp, EvidenceReview, ReportDraft, ClaimReviews]
+        assert len(requested_hosts) == 4
+        assert result["execution"]["retry_count"] == result["execution"]["fallback_count"] == 0
+        failures = [row for row in result["model_events"] if row["kind"] == "failure"]
+        assert [(row["step"], row["attempt"], row["reason"]) for row in failures] == [
+            ("EvidenceReview", 4, "output_length"),
+        ]
+        assert sum(Decimal(row["reserved_usd"]) for row in result["model_events"]
+                   if row["reserved_usd"] is not None) == Decimal("0.30")
+        assert "private provider payload" not in output.read_text(encoding="utf-8")

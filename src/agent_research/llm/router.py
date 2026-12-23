@@ -8,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 from agent_research.guardrails.text import repair_task
 from agent_research.reliability.breaker import Breaker, ProviderBreaker
 from agent_research.reliability.budget import ModelBudget
-from agent_research.reliability.errors import TRANSIENT, FailureCode, ProviderFailure
+from agent_research.reliability.errors import TRANSIENT, FailureCode, ProviderFailure, ReplyFailureReason
 from agent_research.reliability.journal import RecoverableInterruption, StaleClaim, UncertainAttempt
 from agent_research.reliability.retry import RetryPolicy
 from agent_research.research.interfaces import StructuredModelProvider
@@ -28,11 +28,16 @@ class RouteEvent:
     provider: str
     attempt: int
     code: FailureCode | None = None
+    step: str | None = None
+    reason: ReplyFailureReason | None = None
+    reserved_usd: Decimal | None = None
+    output_limit: int | None = None
 
 
 class ModelRouter:
     def __init__(self, *, primary: ModelRoute, backup: ModelRoute | None = None, retry: RetryPolicy | None = None,
-                 breaker: Breaker | None = None, on_event: Callable[[RouteEvent], None] | None = None):
+                 breaker: Breaker | None = None, on_event: Callable[[RouteEvent], None] | None = None,
+                 allow_recovery: bool = True):
         if backup is not None and primary.provider == backup.provider:
             raise ValueError("Primary and backup must have different provider names")
         self.primary = primary
@@ -40,6 +45,7 @@ class ModelRouter:
         self.retry = retry or RetryPolicy()
         self.breaker = breaker or ProviderBreaker()
         self.on_event = on_event or (lambda _: None)
+        self.allow_recovery = allow_recovery
 
     def route[Reply: BaseModel](self, task: str, schema: type[Reply], *, deadline: float, budget: ModelBudget,
                                output_tokens: int = 1200, cancelled: Callable[[], bool] = lambda: False,
@@ -69,7 +75,8 @@ class ModelRouter:
                 except Exception:
                     self.breaker.release(route.provider)
                     raise
-                record(RouteEvent(kind, route.provider, attempt))
+                record(RouteEvent(kind, route.provider, attempt, step=schema.__name__, reserved_usd=cost,
+                                  output_limit=output_tokens))
                 try:
                     bounded = getattr(route.client, "generate_limited", None)
                     if bounded is None:
@@ -81,7 +88,8 @@ class ModelRouter:
                         "provider": route.provider, "attempt": attempt,
                     })
                 except ValidationError:
-                    failure = ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=route.provider)
+                    failure = ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=route.provider,
+                                              reason="schema_validation")
                 except ProviderFailure as error:
                     failure = error
                 except TimeoutError:
@@ -97,7 +105,8 @@ class ModelRouter:
                     try:
                         result = schema.model_validate(raw)
                     except ValidationError:
-                        failure = ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=route.provider)
+                        failure = ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=route.provider,
+                                                  reason="schema_validation")
                     else:
                         self.breaker.succeeded(route.provider)
                         if cancelled():
@@ -106,13 +115,14 @@ class ModelRouter:
                             raise ProviderFailure(FailureCode.DEADLINE, operation="model", provider=route.provider)
                         return result, usage
 
-                record(RouteEvent("failure", route.provider, attempt, failure.code))
+                record(RouteEvent("failure", route.provider, attempt, failure.code, step=schema.__name__,
+                                  reason=failure.reason))
                 if failure.code in TRANSIENT:
                     self.breaker.failed(route.provider, now=self.retry.clock())
                 else:
                     self.breaker.release(route.provider)
 
-            if route is self.backup or count == 3:
+            if not self.allow_recovery or route is self.backup or count == 3:
                 raise failure
             if failure.code == FailureCode.INVALID_REPLY and kind == "attempt":
                 task = repair_task(initial_task)

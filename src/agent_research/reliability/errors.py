@@ -2,6 +2,7 @@ from enum import StrEnum
 from typing import Literal
 
 Operation = Literal["model", "search", "page"]
+ReplyFailureReason = Literal["output_length", "structured_parse", "schema_validation"]
 
 
 class FailureCode(StrEnum):
@@ -26,9 +27,11 @@ TRANSIENT = frozenset({FailureCode.RATE_LIMIT, FailureCode.TIMEOUT, FailureCode.
 
 
 class ProviderFailure(Exception):
-    def __init__(self, code: FailureCode, *, operation: Operation, provider: str, retry_after: float | None = None):
+    def __init__(self, code: FailureCode, *, operation: Operation, provider: str, retry_after: float | None = None,
+                 reason: ReplyFailureReason | None = None):
         super().__init__(code.value)
         self.code = code
         self.operation = operation
         self.provider = provider
         self.retry_after = retry_after
+        self.reason = reason
