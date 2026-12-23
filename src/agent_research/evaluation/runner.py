@@ -11,7 +11,7 @@ from agent_research.research.schemas.evidence import Disagreement, SourceLink, V
 
 from .dataset import EvaluationCase, EvaluationDataset, Profile
 from .deepeval import JUDGE_METRICS, DeepEvalAdapter
-from .quality import check_citations, normalize_statement
+from .quality import check_citations, normalize_statement, supported_parts
 from .results import ScoreResult
 
 EVALUATOR_VERSION = "fixed-quality-v1"
@@ -132,9 +132,8 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
     disputes = {item.subquestion_id: item.viewpoints for item in report.disagreements}
     stated = [*report.key_findings, *(view for sides in disputes.values() for view in sides)]
     citations = check_citations(stated, present, expected)
-    valid = [(normalize_statement(item.statement), set(item.evidence_ids)) for item in stated
-             if check_citations([item], present, expected).supported_claims]
-    supported = {name for name, _ in valid}
+    valid = [(parts, set(item.evidence_ids)) for item in stated if (parts := supported_parts(item, present, expected))]
+    supported = {name for parts, _ in valid for name in parts}
     covered = set()
     for item in case.findings:
         if item.topic in case.disputed_topics:

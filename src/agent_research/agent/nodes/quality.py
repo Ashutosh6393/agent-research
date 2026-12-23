@@ -56,6 +56,7 @@ class ClaimReview(ResearchData):
     index: int = Field(ge=0, strict=True)
     verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
     citations: list[QuotedEvidence] = Field(default_factory=list)
+    answered_subquestion_ids: list[NonBlank] = Field(default_factory=list, max_length=25)
 
 
 class ClaimReviews(ResearchData):
@@ -119,10 +120,15 @@ def find_quote(quote: QuotedEvidence, evidence: dict[UUID, Evidence]) -> bool:
 
 def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview], *,
                   rejections: Counter[str] | None = None) -> list[ResearchClaim]:
+    return list(verify_claim_reviews(draft, evidence, reviews, rejections=rejections).values())
+
+
+def verify_claim_reviews(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview], *,
+                         rejections: Counter[str] | None = None) -> dict[int, ResearchClaim]:
     known = {item.evidence_id: item for item in evidence}
     counts = Counter(review.index for review in reviews)
     by_index = {review.index: review for review in reviews if counts[review.index] == 1}
-    accepted = []
+    accepted = {}
     for index, claim in enumerate(draft.findings):
         review = by_index.get(index)
         if review is None:
@@ -137,7 +143,7 @@ def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[Cl
                 reason = "claim_review_quote_mismatch"
             else:
                 verified_ids = [key for key in claim.evidence_ids if key in cited]
-                accepted.append(claim.model_copy(update={"evidence_ids": verified_ids}))
+                accepted[index] = claim.model_copy(update={"evidence_ids": verified_ids})
                 continue
         if rejections is not None:
             rejections[reason] += 1

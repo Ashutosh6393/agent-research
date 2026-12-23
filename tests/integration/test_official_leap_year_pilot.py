@@ -6,10 +6,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview
+from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
 from agent_research.config import Settings
 from agent_research.evaluation.dataset import DEFAULT_DATASET
 from agent_research.llm.router import ModelRoute, ModelRouter
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ModelUsage, ResearchPlan, SearchResult, Source
 from agent_research.tools.search.tavily import create_tavily_provider
 from scripts import run_benchmark_pilot
@@ -17,7 +18,10 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_store, tmp_path, monkeypatch):
+@pytest.mark.parametrize("review_fails", [False, True])
+def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
+    owned_store, tmp_path, monkeypatch, review_fails,
+):
     requested_hosts = []
     calls = []
     authority = "aa.usno.navy.mil"
@@ -49,6 +53,8 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_
                     {"subquestion_id": year, "query": f"Gregorian leap year {year}"} for year in FACTS
                 ]}
             elif schema is EvidenceReview:
+                if review_fails:
+                    raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="fixture")
                 reply = {"assessments": [
                     {"evidence_id": row["evidence_id"], "subquestion_id": year, "relevance": "direct",
                      "credibility": "firsthand", "origin": "U.S. Naval Observatory"}
@@ -56,19 +62,31 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_
                     if payload["sources"][row["source_id"]]["title"] == OFFICIAL_URL
                     for year in row["associated_subquestion_ids"]
                 ]}
+            elif schema is FollowUp and review_fails:
+                reply = {"queries": [{"query": f"Naval Observatory century year {year}", "subquestion_id": year}
+                                     for year in FACTS]}
             elif schema is ClaimReviews:
                 excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
                 reply = {"reviews": [
                     {"index": index, "verdict": "supported", "citations": [
                         {"evidence_id": key, "quote": excerpts[key]}
                         for key in finding["evidence_ids"] if year in excerpts[key]
-                    ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
+                    ], **({"answered_subquestion_ids": list(FACTS)} if review_fails else {})}
+                    for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
                 ]}
             else:
                 extra = next(row["evidence_id"] for row in payload["evidence"] if row["content"] == "A page about timekeeping.")
+                coverage = payload["coverage"]
+                if review_fails:
+                    coverage = [
+                        {"subquestion_id": year, "status": "covered", "evidence_ids": [
+                            row["evidence_id"] for row in payload["evidence"]
+                            if year in row["associated_subquestion_ids"] and year in row["content"]
+                        ]} for year in FACTS
+                    ]
                 reply = {"findings": [
                     {"statement": FACTS[row["subquestion_id"]], "evidence_ids": [*row["evidence_ids"][:1], extra],
-                     "confidence": 0.9} for row in payload["coverage"] if row["status"] == "covered"
+                     "confidence": 0.9} for row in coverage if row["status"] == "covered"
                 ]}
             return schema.model_validate(reply), ModelUsage(provider="fixture", model="calendar", attempt=1)
 
@@ -76,8 +94,13 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_
     settings = Settings(_env_file=None, cloudflare_api_token=SecretStr("fixture"), tavily_api_key=SecretStr("fixture"),
                         cloudflare_openai_max_call_usd=Decimal("0.05"), cloudflare_xai_max_call_usd=Decimal("0.05"))
     monkeypatch.setattr(run_benchmark_pilot, "Settings", lambda: settings)
+    def stop_on_failure(event):
+        if review_fails and event.kind == "failure":
+            raise ProviderFailure(event.code, operation="model", provider=event.provider)
+
     monkeypatch.setattr(run_benchmark_pilot, "create_cloudflare_router",
-                        lambda _: ModelRouter(primary=ModelRoute("fixture", model, lambda *_: Decimal("0.05"))))
+                        lambda _: ModelRouter(primary=ModelRoute("fixture", model, lambda *_: Decimal("0.05")),
+                                              on_event=stop_on_failure))
     monkeypatch.setattr(run_benchmark_pilot, "create_tavily_provider",
                         lambda **options: create_tavily_provider(**options, transport=httpx.MockTransport(search)))
     monkeypatch.setattr(run_benchmark_pilot, "PageExtractor", Reader)
@@ -99,3 +122,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_
     assert requested_hosts and all(hosts == [authority] for hosts in requested_hosts)
     assert len(calls) * Decimal("0.05") + len(requested_hosts) * Decimal("0.02") <= Decimal(result["ceiling_usd"])
     assert result["ceiling_usd"] == "0.38"
+    if review_fails:
+        assert calls.count(EvidenceReview) == 2
+        assert result["outcome"] == "completed"
+        assert result["execution"]["quality_counts"]["covered_questions"] == 2
