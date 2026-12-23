@@ -30,6 +30,8 @@ class ExpectedFinding(ResearchData):
     statement: NonBlank
     aliases: list[NonBlank] = Field(default_factory=list)
     references: Annotated[list[NonBlank], Field(min_length=1)]
+    required: bool = True
+    supporting_references: list[NonBlank] = Field(default_factory=list)
 
 
 class EvaluationCase(ResearchData):
@@ -49,7 +51,7 @@ class EvaluationCase(ResearchData):
             raise ValueError("Source and finding IDs must be unique within a case")
         if len({str(source.url) for source in self.sources}) != len(self.sources):
             raise ValueError("Source URLs must be unique within a case")
-        if any(not ids.issuperset(item.references) for item in self.findings):
+        if any(not ids.issuperset([*item.references, *item.supporting_references]) for item in self.findings):
             raise ValueError("Each finding reference must name a source in the case")
         topics = {item.topic for item in self.findings}
         if set(self.gaps) & topics or not (topics or self.gaps):

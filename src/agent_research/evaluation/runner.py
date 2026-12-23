@@ -123,16 +123,20 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
             if passage in text:
                 approved[ref_id].add(key)
     expected = {}
+    supporting = {}
     for finding in case.findings:
         allowed = set().union(*(approved[ref] for ref in finding.references))
+        context = set().union(*(approved[ref] for ref in finding.supporting_references))
         for text in [finding.statement, *finding.aliases]:
             key = normalize_statement(text)
             expected[key] = expected.get(key, set()) | allowed
+            supporting[key] = supporting.get(key, set()) | context
 
     disputes = {item.subquestion_id: item.viewpoints for item in report.disagreements}
     stated = [*report.key_findings, *(view for sides in disputes.values() for view in sides)]
-    citations = check_citations(stated, present, expected)
-    valid = [(parts, set(item.evidence_ids)) for item in stated if (parts := supported_parts(item, present, expected))]
+    citations = check_citations(stated, present, expected, supporting)
+    valid = [(parts, set(item.evidence_ids)) for item in stated
+             if (parts := supported_parts(item, present, expected, supporting))]
     supported = {name for parts, _ in valid for name in parts}
     covered = set()
     for item in case.findings:
@@ -142,7 +146,7 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
             covered.add(item.topic)
     for topic in case.disputed_topics:
         views = {normalize_statement(side.statement) for side in disputes.get(topic, [])
-                 if check_citations([side], present, expected).supported_claims}
+                 if check_citations([side], present, expected, supporting).supported_claims}
         expected_views = [item for item in case.findings if item.topic == topic]
         if all(any(normalize_statement(text) in views for text in [item.statement, *item.aliases])
                for item in expected_views):
@@ -156,23 +160,29 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
     expected_origins = {ref.origin for ref in case.sources if ref.suitable
                         and any(ref.id in item.references for item in case.findings)}
     suitable_origins = {ref.origin for ref in case.sources if ref.suitable and approved[ref.id] & used_ids}
-    expected_topics = {item.topic for item in case.findings} | set(case.gaps)
-    findings_present = sum(
-        any(normalize_statement(text) in supported for text in [finding.statement, *finding.aliases])
+    expected_topics = {item.topic for item in case.findings if item.required} | set(case.gaps)
+    findings_present = [
+        finding for finding in case.findings
+        if any(normalize_statement(text) in supported for text in [finding.statement, *finding.aliases])
         and (finding.topic not in case.disputed_topics or finding.topic in covered)
-        for finding in case.findings
-    )
+    ]
+    required_count = sum(finding.required for finding in case.findings)
     results = {
         "citation_integrity": ScoreResult.count(citations.valid_references, citations.checked_references),
         "citation_support": ScoreResult.count(citations.supported_claims, len(stated)),
-        "research_coverage": ScoreResult.count(len(covered), len(expected_topics)),
+        "research_coverage": ScoreResult.count(len(covered & expected_topics), len(expected_topics)),
         "source_quality": ScoreResult.count(len(suitable_origins & expected_origins), len(expected_origins)),
         "supported_claims": ScoreResult.count(citations.supported_claims,
                                               citations.supported_claims + citations.unsupported_claims),
         "research_completeness": ScoreResult.count(
-            findings_present + len(covered & case.gaps.keys()), len(case.findings) + len(case.gaps),
+            sum(finding.required for finding in findings_present) + len(covered & case.gaps.keys()),
+            required_count + len(case.gaps),
         ),
     }
+    if required_count < len(case.findings):
+        results["supporting_findings"] = ScoreResult.count(
+            sum(not finding.required for finding in findings_present), len(case.findings) - required_count,
+        )
     if judge is not None:
         context = tuple(item.content for item in present.values())
         body = report.model_dump_json()

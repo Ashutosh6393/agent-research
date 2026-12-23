@@ -1,6 +1,6 @@
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -38,6 +38,11 @@ class QuotedEvidence(ResearchData):
     quote: NonBlank
 
 
+class NumberedCitation(ResearchData):
+    evidence_id: UUID
+    sentence: int = Field(ge=1, strict=True)
+
+
 class ConflictReview(ResearchData):
     subquestion_id: NonBlank
     viewpoints: Annotated[list[QuotedEvidence], Field(min_length=2, max_length=5)]
@@ -65,12 +70,26 @@ class FollowUp(ResearchData):
 class ClaimReview(ResearchData):
     index: int = Field(ge=0, strict=True)
     verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
-    citations: list[QuotedEvidence] = Field(default_factory=list)
+    citations: list[QuotedEvidence | NumberedCitation] = Field(default_factory=list)
     answered_subquestion_ids: list[NonBlank] = Field(default_factory=list, max_length=25)
 
 
 class ClaimReviews(ResearchData):
     reviews: list[ClaimReview] = Field(max_length=25)
+
+
+def resolve_review_quotes(reviews: list[ClaimReview], sentences: Mapping[UUID, Sequence[str]]) -> list[ClaimReview]:
+    resolved = []
+    for review in reviews:
+        citations: list[QuotedEvidence | NumberedCitation] = []
+        for citation in review.citations:
+            if isinstance(citation, NumberedCitation):
+                options = sentences.get(citation.evidence_id, ())
+                if citation.sentence <= len(options):
+                    citation = QuotedEvidence(evidence_id=citation.evidence_id, quote=options[citation.sentence - 1])
+            citations.append(citation)
+        resolved.append(review.model_copy(update={"citations": citations}))
+    return resolved
 
 
 def normalized(text: str) -> str:
@@ -123,9 +142,9 @@ def measure_coverage(questions: list[str], evidence: list[Evidence], assessments
     return result
 
 
-def find_quote(quote: QuotedEvidence, evidence: dict[UUID, Evidence]) -> bool:
+def find_quote(quote: QuotedEvidence | NumberedCitation, evidence: dict[UUID, Evidence]) -> bool:
     item = evidence.get(quote.evidence_id)
-    return item is not None and normalized(quote.quote) in normalized(item.content)
+    return isinstance(quote, QuotedEvidence) and item is not None and normalized(quote.quote) in normalized(item.content)
 
 
 def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview], *,

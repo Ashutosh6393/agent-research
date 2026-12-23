@@ -1,0 +1,479 @@
+{
+  "version": "creator-topics-v4",
+  "cases": [
+    {
+      "id": "apollo-11-landing",
+      "family": "time",
+      "question": "When did Apollo 11 land on the Moon, and what was Michael Collins doing while the lunar module was on the surface?",
+      "sources": [
+        {
+          "id": "mission-timeline",
+          "url": "https://nssdc.gsfc.nasa.gov/planetary/lunar/apollo11info.html",
+          "title": "Apollo 11 Mission Summary",
+          "origin": "NASA",
+          "passage": "Landed on Moon: 20 July 1969 UT 20:17:40"
+        },
+        {
+          "id": "crew-roles",
+          "url": "https://science.nasa.gov/resource/saturn-apollo-program-2/",
+          "title": "Moonwalker Edwin Buzz Aldrin",
+          "origin": "NASA",
+          "passage": "astronaut Michael Collins piloted the command module in a parking orbit around the moon"
+        }
+      ],
+      "findings": [
+        {
+          "id": "landing-date",
+          "topic": "landing-date",
+          "statement": "Apollo 11 landed on the Moon on July 20, 1969.",
+          "aliases": [
+            "The Apollo 11 lunar module landed on July 20, 1969."
+          ],
+          "references": [
+            "mission-timeline"
+          ]
+        },
+        {
+          "id": "collins-role",
+          "topic": "crew-roles",
+          "statement": "Michael Collins stayed in lunar orbit in the command module.",
+          "aliases": [
+            "Michael Collins piloted the command module around the Moon."
+          ],
+          "references": [
+            "crew-roles"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "war-of-the-worlds-broadcast",
+      "family": "time",
+      "question": "When did Orson Welles broadcast The War of the Worlds, and what share of households in a same-night survey had tuned in?",
+      "sources": [
+        {
+          "id": "recording-history",
+          "url": "https://www.loc.gov/programs/national-recording-preservation-board/recording-registry/registry-by-induction-years/2002/",
+          "title": "National Recording Registry: War of the Worlds",
+          "origin": "Library of Congress",
+          "passage": "Mercury Theatre on the Air, October 30, 1938"
+        },
+        {
+          "id": "audience-survey",
+          "url": "https://blogs.loc.gov/loc/2016/10/lcm-page-from-the-past-war-of-the-worlds/",
+          "title": "Page from the Past: War of the Worlds",
+          "origin": "Library of Congress",
+          "passage": "A telephone survey of 5,000 households conducted that evening showed that only about 2 percent had tuned into the dramatic reading"
+        }
+      ],
+      "findings": [
+        {
+          "id": "broadcast-date",
+          "topic": "broadcast-date",
+          "statement": "Orson Welles broadcast The War of the Worlds on October 30, 1938.",
+          "references": [
+            "recording-history"
+          ]
+        },
+        {
+          "id": "survey-result",
+          "topic": "audience-survey",
+          "statement": "About 2 percent of the 5,000 households surveyed that night had tuned in.",
+          "aliases": [
+            "A same-night telephone survey found that about 2% of its 5,000 households had tuned in."
+          ],
+          "references": [
+            "audience-survey"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "moon-horizon-illusion",
+      "family": "science",
+      "question": "Does the Moon actually look wider in photos at the horizon, and is there a confirmed explanation for why it looks bigger to us?",
+      "sources": [
+        {
+          "id": "photo-comparison",
+          "url": "https://science.nasa.gov/solar-system/moon/the-moon-illusion-why-does-the-moon-look-so-big-sometimes/",
+          "title": "The Moon Illusion: Why Does the Moon Look So Big Sometimes?",
+          "origin": "NASA",
+          "passage": "If you keep your camera zoom settings the same, you'll find that the Moon is the same width, side to side, in both photos."
+        },
+        {
+          "id": "expert-explanation",
+          "url": "https://www.nasa.gov/general/why-does-the-moon-look-larger-at-the-horizon-we-asked-a-nasa-scientist-episode-50/",
+          "title": "Why Does the Moon Look Larger at the Horizon?",
+          "origin": "NASA",
+          "passage": "And in our own time, scientists are designing experiments to figure it out. But there’s no consensus yet."
+        }
+      ],
+      "findings": [
+        {
+          "id": "photo-width",
+          "topic": "photo-width",
+          "statement": "At the same camera zoom, the Moon measures about the same width near the horizon and high in the sky.",
+          "references": [
+            "photo-comparison"
+          ]
+        },
+        {
+          "id": "open-explanation",
+          "topic": "mechanism",
+          "statement": "Scientists have no agreed explanation for the Moon illusion.",
+          "aliases": [
+            "There is no confirmed explanation for why the Moon looks bigger near the horizon."
+          ],
+          "references": [
+            "expert-explanation"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "earthquake-magnitude",
+      "family": "science",
+      "question": "Compared with a magnitude 6 earthquake, how much bigger is a magnitude 7 earthquake's measured wave amplitude, and how much more energy does it release?",
+      "sources": [
+        {
+          "id": "measured-amplitude",
+          "url": "https://www.usgs.gov/programs/earthquake-hazards/earthquake-magnitude-energy-release-and-shaking-intensity",
+          "title": "Earthquake Magnitude, Energy Release, and Shaking Intensity",
+          "origin": "U.S. Geological Survey",
+          "passage": "each whole number increase in magnitude represents a tenfold increase in the measured amplitude"
+        },
+        {
+          "id": "energy-comparison",
+          "url": "https://sos.noaa.gov/catalog/datasets/earthquake-magnitude-perspective/",
+          "title": "Earthquake Magnitude Perspective",
+          "origin": "National Oceanic and Atmospheric Administration",
+          "passage": "Moment magnitude numbers scale such that energy release increases by a factor of about 32 for each whole magnitude number."
+        }
+      ],
+      "findings": [
+        {
+          "id": "tenfold-amplitude",
+          "topic": "wave-amplitude",
+          "statement": "A magnitude 7 earthquake has 10 times the measured wave amplitude of a magnitude 6.",
+          "aliases": [
+            "An increase of one magnitude unit means ten times the measured wave amplitude."
+          ],
+          "references": [
+            "measured-amplitude"
+          ]
+        },
+        {
+          "id": "energy-ratio",
+          "topic": "energy-release",
+          "statement": "A magnitude 7 earthquake releases about 32 times as much energy as a magnitude 6.",
+          "aliases": [
+            "An increase of one magnitude unit corresponds to roughly 32 times as much energy."
+          ],
+          "references": [
+            "energy-comparison"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gregorian-leap-years",
+      "family": "technical",
+      "question": "How does the Gregorian calendar decide leap years, and why did 1900 and 2000 have different results?",
+      "sources": [
+        {
+          "id": "leap-year-rule",
+          "url": "https://aa.usno.navy.mil/faq/leap_years",
+          "title": "Leap Years",
+          "origin": "U.S. Naval Observatory",
+          "passage": "years evenly divisible by 4 are leap years, with the exception of centurial years that are not evenly divisible by 400"
+        },
+        {
+          "id": "century-examples",
+          "url": "https://aa.usno.navy.mil/faq/calendars",
+          "title": "Introduction to Calendars",
+          "origin": "U.S. Naval Observatory",
+          "passage": "the years 1700, 1800, and 1900 are not leap years, but the year 2000 is",
+          "reviewed_alternatives": [
+            {
+              "url": "https://aa.usno.navy.mil/faq/leap_years",
+              "passage": "the years 1700, 1800, 1900 and 2100 are not leap years, but 1600, 2000, and 2400 are leap years."
+            }
+          ]
+        }
+      ],
+      "findings": [
+        {
+          "id": "divisibility-rule",
+          "topic": "rule",
+          "statement": "Years divisible by 4 are leap years unless they are century years that are not divisible by 400.",
+          "aliases": [
+            "The Gregorian rule uses multiples of four, skips multiples of 100, and restores multiples of 400.",
+            "The Gregorian calendar decides leap years by the following rules: years divisible by 4 are leap years, except for centurial years that are not divisible by 400.",
+            "Leap Years The Rule: According to the Gregorian calendar, which is the civil calendar in use today, years evenly divisible by 4 are leap years, with the exception of centurial years that are not evenly divisible by 400.",
+            "The Gregorian calendar determines leap years by marking years that are evenly divisible by 4 as leap years, except for centurial years that are not evenly divisible by 400."
+          ],
+          "references": [
+            "leap-year-rule"
+          ],
+          "required": false,
+          "supporting_references": [
+            "century-examples"
+          ]
+        },
+        {
+          "id": "1900-status",
+          "topic": "1900",
+          "statement": "1900 was not a leap year because it is not divisible by 400.",
+          "aliases": [
+            "1900 was not a leap year.",
+            "1900 was not a leap year, but 2000 was.",
+            "The year 1900 skipped the leap day, while 2000 included it.",
+            "This means that the years 1700, 1800, and 1900 are not leap years, while 1600, 2000, and 2400 are leap years.",
+            "Therefore, the years 1700, 1800, 1900 and 2100 are not leap years, but 1600, 2000, and 2400 are leap years."
+          ],
+          "references": [
+            "century-examples"
+          ]
+        },
+        {
+          "id": "2000-status",
+          "topic": "2000",
+          "statement": "2000 was a leap year because it is divisible by 400.",
+          "aliases": [
+            "2000 was a leap year.",
+            "2000 was a leap year because it is a centurial year that is evenly divisible by 400.",
+            "1900 was not a leap year, but 2000 was.",
+            "The year 1900 skipped the leap day, while 2000 included it.",
+            "This means that the years 1700, 1800, and 1900 are not leap years, while 1600, 2000, and 2400 are leap years.",
+            "Therefore, the years 1700, 1800, 1900 and 2100 are not leap years, but 1600, 2000, and 2400 are leap years."
+          ],
+          "references": [
+            "century-examples"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "loftus-palmer-wording",
+      "family": "comparison",
+      "question": "In Loftus and Palmer's car crash experiments, how did the word 'smashed' affect estimates of speed, and how did the 'smashed' and 'hit' groups answer the later broken-glass question?",
+      "sources": [
+        {
+          "id": "speed-comparison",
+          "url": "https://openstax.org/books/psychology/pages/8-3-problems-with-memory",
+          "title": "Psychology: Problems with Memory",
+          "origin": "OpenStax",
+          "passage": "Participants who heard the word “smashed” estimated that the cars were traveling at a much higher speed than participants who heard the word “contacted.”"
+        },
+        {
+          "id": "broken-glass-responses",
+          "url": "https://web.stanford.edu/class/psych205/papers/Loftus-Palmer-1974.pdf#page=3",
+          "title": "Reconstruction of Automobile Destruction, Experiment 2",
+          "origin": "Elizabeth Loftus and John Palmer",
+          "passage": "to the question about broken glass is .32 when the verb smashed is used, and .14 with hit"
+        }
+      ],
+      "findings": [
+        {
+          "id": "higher-estimates",
+          "topic": "speed-estimates",
+          "statement": "Participants who heard smashed gave higher speed estimates than those who heard contacted.",
+          "aliases": [
+            "The word smashed led people to estimate a higher speed than the word contacted."
+          ],
+          "references": [
+            "speed-comparison"
+          ]
+        },
+        {
+          "id": "glass-groups",
+          "topic": "broken-glass",
+          "statement": "In the follow-up, 32% of the smashed group said they saw broken glass, versus 14% of the hit group.",
+          "references": [
+            "broken-glass-responses"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "popcorn-kernel",
+      "family": "science",
+      "question": "What builds pressure inside a popcorn kernel, and what happens to the hull and starch when it pops?",
+      "sources": [
+        {
+          "id": "kernel-pressure",
+          "url": "https://ag.purdue.edu/news/2020/02/whats-under-the-shell-of-this-popular-snack.html",
+          "title": "What’s under the shell of this popular snack?",
+          "origin": "Purdue University",
+          "passage": "The kernel acts as a pressure cooker, building force as the water inside heats and vaporizes."
+        },
+        {
+          "id": "hull-and-starch",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4345489/",
+          "title": "Popcorn: critical temperature, jump and sound",
+          "origin": "Emmanuel Virot and Alexandre Ponomarenko",
+          "passage": "After the fracture of the popcorn hull and the beginning of starch expansion"
+        }
+      ],
+      "findings": [
+        {
+          "id": "water-to-steam",
+          "topic": "pressure",
+          "statement": "Heating turns water inside the kernel into steam, which builds pressure.",
+          "aliases": [
+            "Water in the popcorn kernel vaporizes and raises the pressure inside."
+          ],
+          "references": [
+            "kernel-pressure"
+          ]
+        },
+        {
+          "id": "rupture-and-expansion",
+          "topic": "popping",
+          "statement": "The hull breaks and the starch inside expands.",
+          "aliases": [
+            "The kernel's outer shell ruptures and its starch puffs up."
+          ],
+          "references": [
+            "hull-and-starch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gps-clock-correction",
+      "family": "technical",
+      "question": "What does a GPS satellite's speed alone do to its clock, and how much faster or slower would the clock run per day after including gravity?",
+      "sources": [
+        {
+          "id": "motion-effect",
+          "url": "https://www.nist.gov/atomic-clocks/a-powerful-tool-for-science/putting-einstein-test",
+          "title": "Putting Einstein to the Test",
+          "origin": "National Institute of Standards and Technology",
+          "passage": "they should fall behind earthbound clocks by 7 microseconds (millionths of a second) per day"
+        },
+        {
+          "id": "net-effect",
+          "url": "https://www.nist.gov/blogs/taking-measure/putting-einstein-test-worlds-most-accurate-clocks",
+          "title": "Putting Einstein to the Test With the World’s Most Accurate Clocks",
+          "origin": "National Institute of Standards and Technology",
+          "passage": "Combining the two effects, GPS clocks run 38 microseconds per day faster than Earth clocks"
+        }
+      ],
+      "findings": [
+        {
+          "id": "motion-slows-clock",
+          "topic": "speed",
+          "statement": "Motion alone would make a GPS satellite clock lose about 7 microseconds per day relative to an Earth clock.",
+          "aliases": [
+            "The satellite's speed slows its clock by roughly 7 microseconds a day."
+          ],
+          "references": [
+            "motion-effect"
+          ]
+        },
+        {
+          "id": "net-clock-gain",
+          "topic": "combined-effect",
+          "statement": "With motion and gravity combined, an uncorrected GPS satellite clock gains roughly 38 microseconds per day relative to an Earth clock.",
+          "aliases": [
+            "The combined effect makes GPS clocks run about 38 microseconds per day faster than clocks on Earth."
+          ],
+          "references": [
+            "net-effect"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "earth-blue-sky-mars-sunset",
+      "family": "comparison",
+      "question": "Why does Earth's daytime sky look blue, and what makes the area near the Sun look blue at sunset on Mars?",
+      "sources": [
+        {
+          "id": "earth-scattering",
+          "url": "https://www.nesdis.noaa.gov/about/k-12-education/atmosphere/why-the-sky-blue",
+          "title": "Why Is the Sky Blue?",
+          "origin": "NASA Space Place for NOAA NESDIS",
+          "passage": "Blue light is scattered more than other colors because it travels as shorter, smaller waves."
+        },
+        {
+          "id": "martian-dust",
+          "url": "https://science.nasa.gov/solar-system/planets/mars/what-does-a-sunrise-sunset-look-like-on-mars/",
+          "title": "What Do Sunrises and Sunsets Look Like on Mars?",
+          "origin": "NASA",
+          "passage": "Fine dust makes the blue near the Sun's part of the sky much more prominent"
+        }
+      ],
+      "findings": [
+        {
+          "id": "earth-blue-light",
+          "topic": "earth",
+          "statement": "Earth's atmosphere scatters shorter-wavelength blue light more strongly than longer-wavelength visible light.",
+          "aliases": [
+            "The daytime sky looks blue because Earth's atmosphere scatters blue light more than longer wavelengths."
+          ],
+          "references": [
+            "earth-scattering"
+          ]
+        },
+        {
+          "id": "mars-dust",
+          "topic": "mars",
+          "statement": "Fine dust in the Martian atmosphere makes the sky around the setting Sun appear blue.",
+          "aliases": [
+            "Martian dust makes blue light stand out near the Sun at sunset."
+          ],
+          "references": [
+            "martian-dust"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "titanic-sinking-and-discovery",
+      "family": "time",
+      "question": "When and why did the Titanic sink, and when was its wreck found?",
+      "sources": [
+        {
+          "id": "sinking-record",
+          "url": "https://www.noaa.gov/rms-titanic",
+          "title": "R.M.S Titanic",
+          "origin": "National Oceanic and Atmospheric Administration",
+          "passage": "On April 15, 1912, after striking an iceberg, Titanic broke apart and sank to the bottom of the North Atlantic Ocean"
+        },
+        {
+          "id": "wreck-discovery",
+          "url": "https://www.whoi.edu/press-room/news-release/titanic-40th/",
+          "title": "Forty Years After the Titanic Discovery",
+          "origin": "Woods Hole Oceanographic Institution",
+          "passage": "On September 1, 1985, the wreck of the RMS Titanic was discovered"
+        }
+      ],
+      "findings": [
+        {
+          "id": "sinking-date-and-cause",
+          "topic": "sinking",
+          "statement": "The Titanic sank on April 15, 1912, after striking an iceberg.",
+          "aliases": [
+            "After hitting an iceberg, the Titanic sank on April 15, 1912."
+          ],
+          "references": [
+            "sinking-record"
+          ]
+        },
+        {
+          "id": "wreck-date",
+          "topic": "discovery",
+          "statement": "The wreck of the Titanic was found on September 1, 1985.",
+          "aliases": [
+            "Searchers discovered the Titanic wreck on September 1, 1985."
+          ],
+          "references": [
+            "wreck-discovery"
+          ]
+        }
+      ]
+    }
+  ]
+}

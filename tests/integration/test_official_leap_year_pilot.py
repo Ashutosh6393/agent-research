@@ -20,9 +20,10 @@ from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  #
 from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
 
 
-@pytest.mark.parametrize(("review_fails", "draft_fails"), [(False, False), (True, False), (True, True)])
+@pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered"),
+                         [(False, False, False), (True, False, False), (True, True, False), (True, False, True)])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
-    owned_store, tmp_path, monkeypatch, review_fails, draft_fails,
+    owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered,
 ):
     requested_hosts = []
     calls: list[type[BaseModel]] = []
@@ -30,9 +31,11 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     extra_url = "https://aa.usno.navy.mil/faq/time"
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
     dataset_name = "creator-topics-v3.json" if draft_fails else "creator-topics-v1.json"
+    if use_numbered:
+        dataset_name = "creator-topics-v4.json"
     official_excerpt = official_text()
-    if draft_fails and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
-        dataset = load_dataset(DEFAULT_DATASET.with_name(dataset_name))
+    if (draft_fails or use_numbered) and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
+        dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v3.json"))
         case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
         official_excerpt = " ".join(row.aliases[-1] for row in case.findings)
 
@@ -75,7 +78,16 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                                      for year in FACTS]}
             elif schema is ClaimReviews:
                 excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
-                if draft_fails:
+                if use_numbered:
+                    numbered = {row["evidence_id"]: row["sentences"] for row in payload["evidence"]}
+                    reply = {"reviews": [
+                        {"index": index, "verdict": "supported", "answered_subquestion_ids": [year], "citations": [
+                            {"evidence_id": key, "sentence": number}
+                            for key in finding["evidence_ids"]
+                            for number, sentence in enumerate(numbered[key], start=1) if year in sentence
+                        ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
+                    ]}
+                elif draft_fails:
                     reply = {"reviews": [
                         {"index": index, "verdict": "supported", "answered_subquestion_ids": list(FACTS),
                          "citations": [{"evidence_id": key, "quote": finding["statement"]}
@@ -148,6 +160,10 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     assert requested_hosts and all(hosts == [authority] for hosts in requested_hosts)
     assert len(calls) * Decimal("0.05") + len(requested_hosts) * Decimal("0.02") <= Decimal(result["ceiling_usd"])
     assert result["ceiling_usd"] == "0.38"
+    if use_numbered:
+        assert result["scores"]["research_completeness"]["passed_items"] == 2
+        assert result["scores"]["research_completeness"]["checked_items"] == 2
+        assert "claim_review_quote_mismatch" not in result["issues"]
     if review_fails:
         assert calls.count(EvidenceReview) == 2
         assert result["outcome"] == "completed"
