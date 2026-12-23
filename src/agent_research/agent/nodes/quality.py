@@ -117,17 +117,28 @@ def find_quote(quote: QuotedEvidence, evidence: dict[UUID, Evidence]) -> bool:
     return item is not None and normalized(quote.quote) in normalized(item.content)
 
 
-def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview]) -> list[ResearchClaim]:
+def filter_claims(draft: ReportDraft, evidence: list[Evidence], reviews: list[ClaimReview], *,
+                  rejections: Counter[str] | None = None) -> list[ResearchClaim]:
     known = {item.evidence_id: item for item in evidence}
     counts = Counter(review.index for review in reviews)
     by_index = {review.index: review for review in reviews if counts[review.index] == 1}
     accepted = []
     for index, claim in enumerate(draft.findings):
         review = by_index.get(index)
-        if review is None or review.verdict != "supported":
-            continue
-        if {citation.evidence_id for citation in review.citations} != set(claim.evidence_ids):
-            continue
-        if all(find_quote(citation, known) for citation in review.citations):
-            accepted.append(claim)
+        if review is None:
+            reason = "claim_review_missing_or_duplicate"
+        elif review.verdict != "supported":
+            reason = f"claim_review_{review.verdict}"
+        else:
+            cited = {citation.evidence_id for citation in review.citations}
+            if not cited or not cited <= set(claim.evidence_ids):
+                reason = "claim_review_invalid_citations"
+            elif not all(find_quote(citation, known) for citation in review.citations):
+                reason = "claim_review_quote_mismatch"
+            else:
+                verified_ids = [key for key in claim.evidence_ids if key in cited]
+                accepted.append(claim.model_copy(update={"evidence_ids": verified_ids}))
+                continue
+        if rejections is not None:
+            rejections[reason] += 1
     return accepted

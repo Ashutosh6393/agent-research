@@ -39,6 +39,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--dataset", default=DATASET, type=Path)
     parser.add_argument("--case", help="Run only the case with this ID")
     parser.add_argument("--strategy", choices=STRATEGIES, help="Run only this search strategy")
+    parser.add_argument("--source-domain", help="Restrict searches to this exact public host name")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     dataset = load_dataset(args.dataset)
@@ -69,7 +70,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("Set --output to a new local file to keep the results")
     try:
         router = create_cloudflare_router(settings)
-        search = create_tavily_provider(api_key=settings.tavily_api_key, basic_only=True)
+        search = create_tavily_provider(api_key=settings.tavily_api_key, basic_only=True,
+                                        include_domains=(args.source_domain,) if args.source_domain else ())
     except ValueError as error:
         parser.error(str(error))
     if model_cap > settings.max_budget_usd or any(
@@ -107,6 +109,7 @@ def main(argv: list[str] | None = None) -> None:
                     usage = store.list_usage(owner, job.id)
                     row = {
                         "dataset": dataset.version, "case": case.id, "strategy": strategy,
+                        "source_domain": args.source_domain,
                         "outcome": result.outcome, "issues": result.issues, "seconds": round(elapsed, 3),
                         "execution": execution.model_dump(mode="json") if execution else None,
                         "usage": [item.model_dump(mode="json") for item in usage],

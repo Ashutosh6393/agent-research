@@ -1,0 +1,101 @@
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview
+from agent_research.config import Settings
+from agent_research.evaluation.dataset import DEFAULT_DATASET
+from agent_research.llm.router import ModelRoute, ModelRouter
+from agent_research.research.schemas import ModelUsage, ResearchPlan, SearchResult, Source
+from agent_research.tools.search.tavily import create_tavily_provider
+from scripts import run_benchmark_pilot
+from test_leap_year_review_recovery import FACTS, OFFICIAL_URL, official_text  # type: ignore[missing-import]
+from test_pipeline_run import owned_store as owned_store  # type: ignore[missing-import]
+
+
+def test_source_directed_pilot_keeps_the_official_citation_for_both_years(owned_store, tmp_path, monkeypatch):
+    requested_hosts = []
+    calls = []
+    authority = "aa.usno.navy.mil"
+    extra_url = "https://aa.usno.navy.mil/faq/time"
+    now = datetime(2025, 1, 1, tzinfo=timezone.utc)
+
+    def search(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        hosts = body.get("include_domains", [])
+        requested_hosts.append(hosts)
+        urls = [OFFICIAL_URL, extra_url] if hosts == [authority] else ["https://calendar.example/blog"]
+        return httpx.Response(200, json={"results": [{"url": url} for url in urls]})
+
+    class Reader:
+        def extract(self, result: SearchResult) -> Source:
+            url = str(result.url)
+            return Source(canonical_url=result.url, title=url,
+                          extracted_content=official_text() if url == OFFICIAL_URL else "A page about timekeeping.",
+                          content_hash=url, extraction_status="success", retrieval_timestamp=now)
+
+    class Model:
+        def generate_structured(self, task, schema):
+            calls.append(schema)
+            payload = json.loads(task)
+            if schema is ResearchPlan:
+                reply = {"objective": "Explain both years", "sub_questions": [
+                    {"id": year, "question": f"Was {year} a Gregorian leap year?"} for year in FACTS
+                ], "search_queries": [
+                    {"subquestion_id": year, "query": f"Gregorian leap year {year}"} for year in FACTS
+                ]}
+            elif schema is EvidenceReview:
+                reply = {"assessments": [
+                    {"evidence_id": row["evidence_id"], "subquestion_id": year, "relevance": "direct",
+                     "credibility": "firsthand", "origin": "U.S. Naval Observatory"}
+                    for row in payload["evidence"]
+                    if payload["sources"][row["source_id"]]["title"] == OFFICIAL_URL
+                    for year in row["associated_subquestion_ids"]
+                ]}
+            elif schema is ClaimReviews:
+                excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
+                reply = {"reviews": [
+                    {"index": index, "verdict": "supported", "citations": [
+                        {"evidence_id": key, "quote": excerpts[key]}
+                        for key in finding["evidence_ids"] if year in excerpts[key]
+                    ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
+                ]}
+            else:
+                extra = next(row["evidence_id"] for row in payload["evidence"] if row["content"] == "A page about timekeeping.")
+                reply = {"findings": [
+                    {"statement": FACTS[row["subquestion_id"]], "evidence_ids": [*row["evidence_ids"][:1], extra],
+                     "confidence": 0.9} for row in payload["coverage"] if row["status"] == "covered"
+                ]}
+            return schema.model_validate(reply), ModelUsage(provider="fixture", model="calendar", attempt=1)
+
+    model = Model()
+    settings = Settings(_env_file=None, cloudflare_api_token=SecretStr("fixture"), tavily_api_key=SecretStr("fixture"),
+                        cloudflare_openai_max_call_usd=Decimal("0.05"), cloudflare_xai_max_call_usd=Decimal("0.05"))
+    monkeypatch.setattr(run_benchmark_pilot, "Settings", lambda: settings)
+    monkeypatch.setattr(run_benchmark_pilot, "create_cloudflare_router",
+                        lambda _: ModelRouter(primary=ModelRoute("fixture", model, lambda *_: Decimal("0.05"))))
+    monkeypatch.setattr(run_benchmark_pilot, "create_tavily_provider",
+                        lambda **options: create_tavily_provider(**options, transport=httpx.MockTransport(search)))
+    monkeypatch.setattr(run_benchmark_pilot, "PageExtractor", Reader)
+    output = tmp_path / "official-leap-year.jsonl"
+    run_benchmark_pilot.main([
+        "--live", "--dataset", str(DEFAULT_DATASET.with_name("creator-topics-v1.json")),
+        "--case", "gregorian-leap-years", "--strategy", "targeted", "--source-domain", authority,
+        "--model-cap", "0.30", "--search-cap", "0.02", "--output", str(output),
+    ])
+
+    result = json.loads(output.read_text(encoding="utf-8"))
+    candidate = result["candidate"]
+    sources = {row["source_id"]: row["canonical_url"] for row in candidate["sources"]}
+    evidence = {row["evidence_id"]: row["source_id"] for row in candidate["evidence"]}
+    findings = candidate["report"]["key_findings"]
+    assert {row["statement"] for row in findings} == set(FACTS.values())
+    assert all({sources[evidence[key]] for key in row["evidence_ids"]} == {OFFICIAL_URL} for row in findings)
+    assert result["source_domain"] == authority
+    assert requested_hosts and all(hosts == [authority] for hosts in requested_hosts)
+    assert len(calls) * Decimal("0.05") + len(requested_hosts) * Decimal("0.02") <= Decimal(result["ceiling_usd"])
+    assert result["ceiling_usd"] == "0.38"

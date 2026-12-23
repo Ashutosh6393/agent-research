@@ -71,3 +71,31 @@ def test_invalid_reviewer_reply_cannot_publish_a_claim():
     assert filter_claims(draft, [evidence], [valid]) == [claim]
     for rows in ([], [valid, valid], [invalid]):
         assert filter_claims(draft, [evidence], rows) == []
+def test_claim_keeps_only_verified_support_from_its_own_citations():
+    from collections import Counter
+    from uuid import uuid4
+
+    from agent_research.agent.nodes.quality import ClaimReview, QuotedEvidence, filter_claims
+    from agent_research.agent.nodes.reporting import ReportDraft
+    from agent_research.research.schemas import Evidence, ResearchClaim
+
+    official = Evidence(source_id=uuid4(), content="1900 was not a leap year.", associated_subquestion_ids=["1900"])
+    unrelated = Evidence(source_id=uuid4(), content="February has 28 days in common years.",
+                         associated_subquestion_ids=["1900"])
+    claim = ResearchClaim(statement=official.content, evidence_ids=[official.evidence_id, unrelated.evidence_id],
+                          confidence=0.9)
+    draft = ReportDraft(findings=[claim])
+    review = ClaimReview(index=0, verdict="supported", citations=[
+        QuotedEvidence(evidence_id=official.evidence_id, quote=official.content),
+    ])
+    rejected = Counter()
+    verified = filter_claims(draft, [official, unrelated], [review], rejections=rejected)
+    assert [item.evidence_ids for item in verified] == [[official.evidence_id]]
+    assert claim.evidence_ids == [official.evidence_id, unrelated.evidence_id]
+    assert not rejected
+
+    fabricated = review.model_copy(update={"citations": [
+        QuotedEvidence(evidence_id=official.evidence_id, quote="1900 was a leap year."),
+    ]})
+    assert filter_claims(draft, [official, unrelated], [fabricated], rejections=rejected) == []
+    assert rejected == {"claim_review_quote_mismatch": 1}

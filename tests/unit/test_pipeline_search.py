@@ -47,3 +47,38 @@ def test_tavily_factory_can_use_an_offline_transport():
 
     provider = create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(request))
     assert provider.search_with_timeout("rail notice", timeout_seconds=3) == []
+
+
+def test_tavily_restricts_searches_to_the_requested_official_host():
+    import json
+
+    import httpx
+    from pydantic import SecretStr
+
+    from agent_research.tools.search.tavily import create_tavily_provider
+
+    official = "https://aa.usno.navy.mil/faq/leap_years"
+
+    def reply(message):
+        body = json.loads(message.content)
+        assert body["include_domains"] == ["aa.usno.navy.mil"]
+        assert body["include_domains_mode"] == "restrict"
+        return httpx.Response(200, json={"results": [
+            {"url": official},
+            {"url": "https://aa.usno.navy.mil.example.org/leap_years"},
+        ]})
+
+    provider = create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(reply),
+                                      include_domains=("aa.usno.navy.mil",))
+    assert [str(item.url) for item in provider.search("Gregorian leap years 1900 and 2000")] == [official]
+
+
+def test_tavily_domain_filter_rejects_a_page_url():
+    import httpx
+    from pydantic import SecretStr
+
+    from agent_research.tools.search.tavily import create_tavily_provider
+
+    with pytest.raises(ValueError, match="host name"):
+        create_tavily_provider(api_key=SecretStr(""), transport=httpx.MockTransport(lambda _: pytest.fail("made request")),
+                               include_domains=("aa.usno.navy.mil/faq/leap_years",))

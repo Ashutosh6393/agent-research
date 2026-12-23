@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import SecretStr, ValidationError
@@ -63,20 +64,23 @@ class TavilySearchProvider:
 
 class ConfiguredTavilyProvider:
     def __init__(self, api_key: SecretStr, max_results: int, transport: httpx.BaseTransport | None, *,
-                 basic_only: bool = False):
+                 basic_only: bool = False, include_domains: tuple[str, ...] = ()):
         self._api_key = api_key
         self._max_results = max_results
         self._transport = transport
         self._basic_only = basic_only
+        self._include_domains = include_domains
 
     def search(self, query: str) -> list[SearchResult]:
         return self.search_with_timeout(query, timeout_seconds=15)
 
     def search_with_timeout(self, query: str, *, timeout_seconds: float) -> list[SearchResult]:
         def fetch(clean: str) -> object:
-            payload = {"query": clean, "max_results": self._max_results, "include_answer": False}
+            payload: dict[str, object] = {"query": clean, "max_results": self._max_results, "include_answer": False}
             if self._basic_only:
                 payload.update(search_depth="basic", auto_parameters=False)
+            if self._include_domains:
+                payload.update(include_domains=list(self._include_domains), include_domains_mode="restrict")
             with httpx.Client(transport=self._transport, timeout=min(15, timeout_seconds), trust_env=False) as client:
                 try:
                     reply = client.post(
@@ -98,14 +102,23 @@ class ConfiguredTavilyProvider:
                 reply.raise_for_status()
                 return reply.json()
 
-        return TavilySearchProvider(fetch).search(query)
+        results = TavilySearchProvider(fetch).search(query)
+        if not self._include_domains:
+            return results
+        return [row for row in results if row.url.host in self._include_domains]
 
 
 def create_tavily_provider(*, api_key: SecretStr, max_results: int = 5,
                            transport: httpx.BaseTransport | None = None,
-                           basic_only: bool = False) -> ConfiguredTavilyProvider:
+                           basic_only: bool = False,
+                           include_domains: tuple[str, ...] = ()) -> ConfiguredTavilyProvider:
     if transport is None and not api_key.get_secret_value():
         raise ValueError("Tavily credentials are required for live use")
     if not 1 <= max_results <= 10:
         raise ValueError("Search result count must be between 1 and 10")
-    return ConfiguredTavilyProvider(api_key, max_results, transport, basic_only=basic_only)
+    domains = tuple(dict.fromkeys(domain.casefold().rstrip(".") for domain in include_domains))
+    for domain in domains:
+        url = f"https://{domain}/"
+        if clean_url(url) != url or urlsplit(url).hostname != domain:
+            raise ValueError("Use a public host name without a scheme, port, or path")
+    return ConfiguredTavilyProvider(api_key, max_results, transport, basic_only=basic_only, include_domains=domains)
