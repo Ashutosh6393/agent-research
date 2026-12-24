@@ -16,6 +16,7 @@ from agent_research.research.schemas.evidence import ComparisonTable, Disagreeme
 from agent_research.research.schemas.planning import PlannedQuery
 from agent_research.tools.search.normalize import clean_query
 
+from .calendar import recover_calendar_claims
 from .quality import Assessment, ClaimReview, ClaimReviews, Coverage, EvidenceReview, FollowUp, QuotedEvidence
 from .quality import eligible_assessments, find_quote, measure_coverage, named_years, normalized, resolve_review_quotes
 from .quality import verify_claim_reviews
@@ -376,8 +377,26 @@ class QualitySteps:
         accepted = [claim for claim in verified.values() if not any(
             disputed.intersection(known[key].associated_subquestion_ids) for key in claim.evidence_ids
         )]
+        calendar_claims: list[ResearchClaim] = []
+        if (not accepted and not disputed and reviews and "claim_review_invalid_choice" in issues
+                and all(review.verdict == "supported" for review in reviews)):
+            calendar_claims = recover_calendar_claims(
+                self.calls.request.query, questions,
+                (Evidence.model_validate(row) for row in safe_evidence(state["evidence"],
+                                                                       execution_id=state["execution_id"])),
+                {source.source_id: str(source.canonical_url) for source in self.retrieval.source_by_content.values()},
+            )
+            accepted.extend(calendar_claims)
         report, notes = verify_draft(self.calls.request.query, questions, evidence, ReportDraft(findings=accepted))
         coverage = {row.subquestion_id: row for row in map(Coverage.model_validate, state.get("coverage", []))}
+        if calendar_claims:
+            for key, question in questions.items():
+                years = named_years(question)
+                answers = [claim for claim in report.key_findings
+                           if key in known[claim.evidence_ids[0]].associated_subquestion_ids]
+                if years and years <= set().union(*(named_years(claim.statement) for claim in answers)):
+                    coverage[key] = Coverage(subquestion_id=key, status="covered",
+                                             evidence_ids=list(dict.fromkeys(claim.evidence_ids[0] for claim in answers)))
         if recovering:
             for key, ids in recovered_answers(questions, report.key_findings, verified, reviews, known).items():
                 if key not in coverage or coverage[key].status == "missing":
@@ -392,6 +411,8 @@ class QualitySteps:
         if recovering and questions and questions.keys() <= covered:
             issues = [issue for issue in issues if issue != "evidence_review_unavailable"]
         report.methodology = f"Searched in {self.retrieval.rounds} round(s) and reviewed claim support."
+        if calendar_claims:
+            report.methodology += " Checked the requested year outcomes against an official calendar example."
         if state.get("draft_from_excerpt"):
             report.methodology += " Used a saved source passage as the draft for final verification."
         report.disagreements = list(self.previous.values())

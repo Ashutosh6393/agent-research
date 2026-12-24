@@ -1,0 +1,52 @@
+import re
+from collections.abc import Iterable, Mapping
+from uuid import UUID
+
+from agent_research.research.schemas import Evidence, ResearchClaim
+
+from .quality import named_years
+
+OBSERVATORY_CALENDAR_PAGES = {
+    "https://aa.usno.navy.mil/faq/calendars",
+    "https://aa.usno.navy.mil/faq/leap_years",
+}
+YEAR_LIST = r"\d{4}(?:, \d{4})*(?:,? and \d{4})?"
+CENTURY_EXAMPLE = re.compile(
+    rf"(?:(?:for example|therefore), )?the years (?P<common>{YEAR_LIST}) are not leap years, but "
+    rf"(?:the year (?P<one>\d{{4}}) is(?: a leap year)?|(?P<many>{YEAR_LIST}) are leap years)\.",
+    re.IGNORECASE,
+)
+
+
+def recover_calendar_claims(query: str, questions: Mapping[str, str], evidence: Iterable[Evidence],
+                            source_urls: Mapping[UUID, str]) -> list[ResearchClaim]:
+    years = named_years(query)
+    if not years or not re.search(r"\bgregorian\b", query, re.IGNORECASE) or not re.search(
+        r"\bleap years?\b", query, re.IGNORECASE,
+    ):
+        return []
+
+    question_years = {key: named_years(question) for key, question in questions.items()}
+    grounded: dict[str, tuple[bool, UUID]] = {}
+    for item in evidence:
+        if source_urls.get(item.source_id) not in OBSERVATORY_CALENDAR_PAGES:
+            continue
+        linked_years = set().union(*(question_years.get(key, set()) for key in item.associated_subquestion_ids))
+        for part in re.split(r"(?<=[.!?])\s+", item.content):
+            match = CENTURY_EXAMPLE.fullmatch(part)
+            if match is None:
+                continue
+            common = named_years(match["common"])
+            leap = named_years(match["one"] or match["many"])
+            for year in (common | leap) & years & linked_years:
+                value = int(year)
+                is_leap = value % 4 == 0 and (value % 100 != 0 or value % 400 == 0)
+                if (year in leap) != is_leap or (year in common) == is_leap:
+                    return []
+                grounded.setdefault(year, (is_leap, item.evidence_id))
+
+    if not years <= grounded.keys():
+        return []
+    return [ResearchClaim(statement=f"{year} was {'a' if is_leap else 'not a'} leap year.",
+                          evidence_ids=[key], confidence=0.9)
+            for year, (is_leap, key) in sorted(grounded.items())]

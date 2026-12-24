@@ -2,6 +2,7 @@ import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -30,6 +31,7 @@ from test_pipeline_run import owned_store as owned_store  # type: ignore[missing
     (True, False, True, True, False, ""), (False, False, True, True, True, ""),
     pytest.param(False, False, True, True, True, "legacy", id="final-review-format"),
     pytest.param(False, False, True, True, True, "choices", id="claim-citation-choices"),
+    pytest.param(False, False, True, True, True, "calendar", id="calendar-citation-recovery"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
@@ -42,8 +44,18 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     dataset_name = "creator-topics-v3.json" if draft_fails else "creator-topics-v1.json"
     if use_numbered:
         dataset_name = "creator-topics-v4.json"
-    official_excerpt = official_text()
-    if (draft_fails or use_numbered) and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
+    calendar_case = wire_review == "calendar"
+    official_url = "https://aa.usno.navy.mil/faq/calendars" if calendar_case else OFFICIAL_URL
+    if calendar_case:
+        official_excerpt = "For example, the years 1700, 1800, and 1900 are not leap years, but the year 2000 is."
+        if path := os.environ.get("AGENT_RESEARCH_SAVED_CALENDAR_REPORT"):
+            saved = json.loads(Path(path).read_text(encoding="utf-8"))["candidate"]
+            source_id = next(s["source_id"] for s in saved["sources"] if s["canonical_url"] == official_url)
+            official_excerpt = next(e["content"] for e in saved["evidence"] if e["source_id"] == source_id
+                                    and "1900" in e["content"] and "2000" in e["content"])
+    else:
+        official_excerpt = official_text()
+    if not calendar_case and (draft_fails or use_numbered) and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
         dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v3.json"))
         case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
         official_excerpt = " ".join(row.aliases[-1] for row in case.findings)
@@ -52,14 +64,14 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         body = json.loads(request.content)
         hosts = body.get("include_domains", [])
         requested_hosts.append(hosts)
-        urls = [OFFICIAL_URL, extra_url] if hosts == [authority] else ["https://calendar.example/blog"]
+        urls = [official_url, extra_url] if hosts == [authority] else ["https://calendar.example/blog"]
         return httpx.Response(200, json={"results": [{"url": url} for url in urls]})
 
     class Reader:
         def extract(self, result: SearchResult) -> Source:
             url = str(result.url)
             return Source(canonical_url=result.url, title=url,
-                          extracted_content=official_excerpt if url == OFFICIAL_URL else "A page about timekeeping.",
+                          extracted_content=official_excerpt if url == official_url else "A page about timekeeping.",
                           content_hash=url, extraction_status="success", retrieval_timestamp=now)
 
     class CutOffReview:
@@ -116,7 +128,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                     {"evidence_id": row["evidence_id"], "subquestion_id": year, "relevance": "direct",
                      "credibility": "firsthand", "origin": "U.S. Naval Observatory"}
                     for row in payload["evidence"]
-                    if payload["sources"][row["source_id"]]["title"] == OFFICIAL_URL
+                    if payload["sources"][row["source_id"]]["title"] == official_url
                     for year in row["associated_subquestion_ids"]
                 ]}
                 if null_conflicts:
@@ -125,6 +137,12 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                 reply = {"queries": [{"query": f"Naval Observatory century year {year}", "subquestion_id": year}
                                      for year in FACTS]}
             elif schema is ClaimReviews:
+                if calendar_case:
+                    assert len(payload["claims"]) == 1
+                    fixture = {"reviews": [{"index": 0, "verdict": "supported", "citation_choices": [999]}]}
+                    final_adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
+                        model_factory=lambda **_: FinalReviewReply(fixture))
+                    return final_adapter.generate_structured(task, schema)
                 excerpts = {row["evidence_id"]: row["content"] for row in payload["evidence"]}
                 if use_numbered:
                     numbered = {row["evidence_id"]: row["sentences"] for row in payload["evidence"]}
@@ -184,6 +202,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                 reply = {"findings": [
                     {"statement": FACTS[row["subquestion_id"]], "evidence_ids": [*row["evidence_ids"][:1], extra],
                      "confidence": 0.9} for row in coverage if row["status"] == "covered"
+                    and (not calendar_case or row["subquestion_id"] == "2000")
                 ]}
             return schema.model_validate(reply), ModelUsage(provider="fixture", model="calendar", attempt=1)
 
@@ -214,7 +233,10 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     sources = {row["source_id"]: row["canonical_url"] for row in candidate["sources"]}
     evidence = {row["evidence_id"]: row["source_id"] for row in candidate["evidence"]}
     findings = candidate["report"]["key_findings"]
-    if draft_fails:
+    if calendar_case:
+        assert {row["statement"] for row in findings} == {"1900 was not a leap year.", "2000 was a leap year."}
+        assert "claim_review_invalid_choice" in result["issues"]
+    elif draft_fails:
         assert len(findings) == 1
         assert {"1900", "2000"} <= set(findings[0]["statement"].replace(",", "").split())
         assert result["scores"]["research_completeness"]["passed_items"] == 2
@@ -222,7 +244,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         assert calls.count(ReportDraft) == 1 and calls.count(ClaimReviews) == 1
     else:
         assert {row["statement"] for row in findings} == set(FACTS.values())
-    assert all({sources[evidence[key]] for key in row["evidence_ids"]} == {OFFICIAL_URL} for row in findings)
+    assert all({sources[evidence[key]] for key in row["evidence_ids"]} == {official_url} for row in findings)
     assert result["source_domain"] == authority
     assert requested_hosts and all(hosts == [authority] for hosts in requested_hosts)
     assert len(calls) * Decimal("0.05") + len(requested_hosts) * Decimal("0.02") <= Decimal(result["ceiling_usd"])
@@ -242,7 +264,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
             assert calls == [ResearchPlan, EvidenceReview, FollowUp, EvidenceReview, ReportDraft, ClaimReviews]
             assert len(requested_hosts) == 4
             assert not failures
-            assert result["outcome"] == "completed"
+            assert result["outcome"] == ("partial" if calendar_case else "completed")
         elif null_conflicts:
             assert calls == [ResearchPlan, EvidenceReview, ReportDraft, ClaimReviews]
             assert not failures
