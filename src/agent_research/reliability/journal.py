@@ -121,10 +121,11 @@ class ExecutionJournal:
             raise SubmissionConflict("submission_key_conflict")
         return row.job_id
 
-    def find(self, owner_id: UUID, key: str, request: ResearchRequest) -> UUID | None:
+    def find(self, owner_id: UUID, key: str, request: ResearchRequest, *, approval: bool = False,
+             recipient: str | None = None) -> UUID | None:
         validated = self.store.validate_request(request)
         with self.store.sessions() as session:
-            return self._submitted(session, owner_id, key, validated)
+            return self._submitted(session, owner_id, key, validated, approval=approval, recipient=recipient)
 
     def submit(self, owner_id: UUID, key: str, request: ResearchRequest, *, trace: TraceLink | None = None,
                prior: Sequence[PriorAttempt] = (), approval: bool = False, recipient: str | None = None) -> UUID:

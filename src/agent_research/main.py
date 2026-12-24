@@ -53,6 +53,8 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
     app.state.research_store = research_store
     # Direct answers stay off until a deployment supplies a model router.
     app.state.question_router = None
+    # Turning this off stops new approval jobs. Waiting drafts can still be decided.
+    app.state.approval_requests_enabled = settings.approval_requests_enabled
     # Sending stays off until a deployment supplies a rule for who may receive reports.
     app.state.recipient_allowed = None
     # Reports that used an internal document stay hidden unless this reader confirms access.

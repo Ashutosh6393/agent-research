@@ -1,10 +1,14 @@
 x-release-fixture: &release-fixture
   environment:
     AGENT_RESEARCH_ENVIRONMENT: test
+    # Share compiled code between these short-lived containers, so each one starts quickly.
+    PYTHONDONTWRITEBYTECODE: ""
+    PYTHONPYCACHEPREFIX: /tmp/pycache-${AGENT_RESEARCH_RELEASE_TAG:-local}
     AGENT_RESEARCH_DATABASE_URL: postgresql+psycopg://agent_research:local_release_only@postgres/agent_research_test
   volumes:
     - ./scripts:/app/scripts:ro
     - ./tests/fixtures:/app/tests/fixtures:ro
+    - release-cache:/tmp
   pull_policy: never
 
 services:
@@ -32,11 +36,11 @@ services:
       retries: 15
   migrate:
     <<: *release-fixture
-    image: agent-research-api:local
+    image: agent-research-api:${AGENT_RESEARCH_RELEASE_TAG:-local}
     command: ["python", "-m", "alembic", "upgrade", "head"]
   api:
     <<: *release-fixture
-    image: agent-research-api:local
+    image: agent-research-api:${AGENT_RESEARCH_RELEASE_TAG:-local}
     command: ["python", "-m", "uvicorn", "scripts.release_fixture:create_fixture_app", "--factory", "--host", "0.0.0.0", "--no-access-log"]
     ports:
       - "127.0.0.1::8000"
@@ -49,13 +53,14 @@ services:
       retries: 15
   worker:
     <<: *release-fixture
-    image: agent-research-worker:local
+    image: agent-research-worker:${AGENT_RESEARCH_RELEASE_TAG:-local}
     cpus: 1
     mem_limit: 1g
     stop_grace_period: 190s
     command: ["python", "-m", "scripts.release_fixture", "pause"]
 volumes:
   release-data:
+  release-cache:
 networks:
   default:
     internal: true

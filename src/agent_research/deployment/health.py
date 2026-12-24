@@ -33,7 +33,7 @@ def queue_health(engine: Engine) -> dict:
         count, oldest = connection.execute(
             select(func.count(RunRow.id), func.min(JobRow.created_at))
             .join(JobRow, RunRow.job_id == JobRow.id)
-            .where(RunRow.terminal.is_(False), RunRow.cancel_requested.is_(False),
+            .where(RunRow.terminal.is_(False), RunRow.cancel_requested.is_(False), RunRow.waiting.is_(False),
                    (RunRow.lease_until.is_(None) | (RunRow.lease_until <= now))),
         ).one()
         breakers = connection.execute(select(BreakerRow.provider, BreakerRow.resume_at, BreakerRow.failures))

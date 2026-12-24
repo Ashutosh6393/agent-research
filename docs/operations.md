@@ -37,7 +37,7 @@ uv run --offline --locked --no-sync pytest -q tests/release/test_worker_image.py
 - A job submitted with `require_approval` stops at `awaiting_approval` and holds no worker. Waiting does not use its 180 seconds. A worker marks the job `expired` after 7 days without a decision. An owner can ask for 3 edits within the same job budget and time. If an edit fails, the earlier draft comes back as a new version with `edits_applied: false`.
 - Requests with `deliver_to` are refused with `delivery_unavailable`, because no email sender is set up. A delivery marked `held` had an unclear result. Check with the email provider before doing anything else, because the app never sends it again.
 - A report that used an internal document returns `source_access_denied` if its owner loses access, or if access cannot be checked. A send stops for the same reason and is marked `held`. The report returns when access does.
-- Before rolling back past migration `0010_report_approval`, let waiting jobs finish or cancel them. Older code does not know about waiting jobs.
+- Set `AGENT_RESEARCH_APPROVAL_REQUESTS_ENABLED=false` on the API to refuse new approval and delivery requests with `approval_unavailable`. Waiting drafts can still be read and decided.
 - Use `/health/live` and `/health/ready` to tell apart a running API and a ready database. Run `python -m agent_research.workers --healthcheck` in a worker container to check its last heartbeat. Use `scripts.check_release_health` for queue counts and provider state observed from recent work.
 - Keep PostgreSQL and Redis private. Measure connections, memory use, and job wait times before setting production limits.
 
@@ -57,10 +57,44 @@ Start a local Keycloak dev instance on loopback and create a test realm and user
 - Apply migrations. Add a row to `oidc_identities` with the exact issuer, Keycloak user ID as `subject`, and an existing `users.id` as `user_id`. Only linked users can call the API. To remove app access, remove the link. This leaves the user's research records in place.
 - Send the signed access token in the `Authorization: Bearer` header. A token for a different API gets `401`. FastAPI fetches public keys from the configured realm. It uses no Keycloak admin credentials.
 
+## Turn on the new features
+
+1. Apply the migration, then start the new API and worker images. The older images stop working once the schema changes, so expect a short gap.
+2. Keep direct answers and research actions off, and set `AGENT_RESEARCH_APPROVAL_REQUESTS_ENABLED=false`. Confirm that old jobs finish and old reports open.
+3. Turn on one feature at a time and watch the health report before the next. Start with approval, then direct answers, then research actions.
+4. Leave sending off. It needs an approved email provider and recipient rules first.
+
+## Return to the older release
+
+Turning the switches off is enough for most problems. Started jobs finish on their own workflow.
+
+To return to images that expect `0009_research_run_stage`:
+
+1. Turn the three switches off and stop new submissions. Keep the new worker running until started jobs finish. Owners must decide or cancel waiting drafts, or the drafts expire after 7 days.
+2. Run `python -m agent_research.deployment.rollback` in the new API image. It prints counts and changes nothing. Go on only when it reports `"ready": true`.
+3. Stop the API, the worker, and any delivery worker. Take a backup. Run the check again.
+4. Run `python -m alembic stamp 0009_research_run_stage` in the new API image. This changes only the version marker. Do not run `alembic downgrade`, because it deletes decisions and delivery records.
+5. Start the older images. Decisions and deliveries stay in the database. The older release cannot show or send them.
+
+To come back, stop the older images, run `python -m alembic stamp 0010_report_approval`, and start the new ones. Deliveries listed as `pending` can then be sent, so review them before starting a delivery worker.
+
+If you cannot wait for the check to pass, restore the backup instead. Follow the steps below.
+
+Rehearse this path with the last release tagged `previous` and the new images tagged `local`. It uses a fresh local stack and takes about 10 minutes.
+
+```powershell
+docker tag agent-research-api:local agent-research-api:previous
+docker tag agent-research-worker:local agent-research-worker:previous
+# Build the new images, then:
+uv run --offline --locked --no-sync python -m scripts.rehearse_upgrade
+```
+
+Tag the old images before building, because a build replaces `local`.
+
 ## Recover a release
 
 1. Pause new job claims. Keep the last working image IDs and take a database backup before changing its schema.
-2. If the candidate fails, check which revision the earlier images expect. Start them against the current database only if the revisions match.
+2. If the candidate fails, check which revision the earlier images expect. Start them against the current database only if the revisions match, or after the steps above.
 3. For a revision mismatch, restore the backup to a fresh database first. Check job and report counts. Account for writes made after the backup before switching traffic.
 4. Start a worker and confirm a queued job can finish before opening traffic.
 

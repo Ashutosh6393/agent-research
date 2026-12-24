@@ -55,6 +55,8 @@ uv run --offline --locked --no-sync python -m scripts.record_workflow_baseline
 uv run --offline --locked --no-sync python -m scripts.check_release --local --checks-only
 ```
 
+`scripts.rehearse_upgrade` runs the last release and the new one against one Docker test database, and takes about 10 minutes. See `docs/operations.md` for the image tags it needs.
+
 ### Test database
 
 Integration tests and demos need `AGENT_RESEARCH_TEST_DATABASE_URL`. It must point at a database named exactly `agent_research_test` on localhost. Without it, every integration test **skips**, and the run still looks green. Read the skip count.
@@ -77,7 +79,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 3. `research/services/run.py` wires everything together: limits, budget, model router, replay wrappers, checkpoints, and the final status. Start here to understand a run.
 4. `agent/graph.py` defines the one LangGraph workflow: `plan → search → extract → assess → (search again, or synthesize) → verify`. `assess` exists only when a quality reviewer is passed. With `AGENT_RESEARCH_RESEARCH_ACTIONS_ENABLED` on, new jobs use `act` in place of `search` and `extract`: the model proposes one action per turn and `agent/nodes/actions.py` checks it, then runs it. `agent/nodes/report_review.py` then decides after each check: revise the draft (at most twice), return to `act`, or finish with the best checked report. Off by default.
 5. The report is `completed`, or `partial` if any issue remains. Other outcomes are `failed`, `timed_out`, and `canceled`.
-6. With `require_approval` or `deliver_to`, the job stops at `awaiting_approval` instead. `ExecutionJournal.pause` saves a draft version and gives up the claim, so no worker is held. The owner reads `/draft` and answers through `/review`. An edit reopens the same graph thread at the draft step. Only approval saves a report. A wait ends as `expired` after 7 days.
+6. New approval requests can be refused with `AGENT_RESEARCH_APPROVAL_REQUESTS_ENABLED=false`. With `require_approval` or `deliver_to`, the job stops at `awaiting_approval` instead. `ExecutionJournal.pause` saves a draft version and gives up the claim, so no worker is held. The owner reads `/draft` and answers through `/review`. An edit reopens the same graph thread at the draft step. Only approval saves a report. A wait ends as `expired` after 7 days.
 7. `workers/delivery.py` sends an approved report at most once. Only `LocalOutbox` (a stand-in for tests and the demo) exists. The production API and worker set up no recipient rule and no sender.
 
 | Folder in `src/agent_research/` | Job |
@@ -108,6 +110,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Ownership.** Store and repository calls take `owner_id`. A job the caller does not own returns 404.
 - **Page text is data.** Pass evidence to a model through `safe_evidence`. Keep prompts, replies, page text, and keys out of logs and traces.
 - **Model replies are suggestions.** App code checks evidence IDs, quotes, and coverage before anything is published.
+- **Going back is a marker change.** `docs/operations.md` describes it, and `deployment/rollback.py` says when it is safe. Never run `alembic downgrade` on real data. New run columns need server defaults, so older code can still insert rows.
 - **Migrations add, never remove.** Add a new numbered file in `migrations/versions/`. `/health/ready` and the worker both wait for the latest revision.
 - **Saved scores and datasets are versioned.** Add a new version instead of editing `evaluation/data/*-vN.json` to make a check pass. `compare_workflows_offline` fails on lower scores and only prints cost and call changes. The user chose to keep those report-only.
 - **Calendar special case.** `agent/nodes/calendar.py` handles leap-year questions only. Run the mixed-topic tests before changing or removing it.

@@ -102,6 +102,16 @@ def queue_research(request: Request, owner: UUID, store: ResearchStore, key: str
 def submit(request: Request, data: ResearchSubmission, owner: Owner, store: Store, key: Key):
     if (blocked := limit_error(request, owner)) is not None:
         return blocked
+    if data.approval and not request.app.state.approval_requests_enabled:
+        # A retry must still find the job it already created.
+        try:
+            saved = ExecutionJournal(store).find(owner, key, data.as_research(), approval=True,
+                                                 recipient=data.deliver_to)
+        except ValueError as error:
+            return submission_error(request, error)
+        if saved is None:
+            return error_response(request, 422, "approval_unavailable", "This service is not taking approval requests.")
+        return _job_view(store.get_job(owner, saved))
     if data.deliver_to is not None:
         allowed: RecipientRule | None = request.app.state.recipient_allowed
         if allowed is None:

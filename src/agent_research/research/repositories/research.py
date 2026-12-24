@@ -76,6 +76,8 @@ class ResearchRepository:
         self.job.execution = data.model_dump(mode="json")
         self.job.status = data.execution_status
         self.job.updated_at = func.now()
+        # Write it now, so the job can be read again in this transaction.
+        self.session.flush()
 
     def save_plan(self, plan: ResearchPlan) -> StoredPlan:
         data = ResearchPlan.model_validate(plan)

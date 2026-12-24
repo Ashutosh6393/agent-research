@@ -51,6 +51,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["seed", "submit", "pause", "resume", "report"])
     parser.add_argument("job", nargs="?")
+    parser.add_argument("--key", default="release-rail")
     args = parser.parse_args()
     settings = Settings(_env_file=None)  # type: ignore[unexpected-keyword]
     if settings.environment != "test":
@@ -74,7 +75,7 @@ def main() -> None:
                               timeout=5, trust_env=False) as client:
                 if args.action == "submit":
                     reply = client.post("/api/v1/research", json={"query": "When did rail service stop?"},
-                                        headers={"Idempotency-Key": "release-rail"})
+                                        headers={"Idempotency-Key": args.key})
                     reply.raise_for_status()
                     print(reply.json()["job_id"])
                 else:

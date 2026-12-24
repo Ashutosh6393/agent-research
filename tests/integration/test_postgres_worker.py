@@ -163,3 +163,20 @@ def test_stale_worker_cannot_write_langgraph_progress(owned_store):
         old.put({"configurable": {"thread_id": str(claim.execution_id)}}, empty_checkpoint(), {}, {})
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT count(*) FROM graph_checkpoints")) == 0
+
+
+def test_job_canceled_before_it_starts_is_closed_and_the_queue_goes_on(owned_store):
+    from agent_research.reliability.journal import ExecutionJournal
+    from agent_research.research.schemas import ResearchRequest
+    from agent_research.workers.postgres import PostgresResearchWorker
+
+    _, store, owner, _ = owned_store
+    journal = ExecutionJournal(store)
+    canceled = journal.submit(owner, "canceled", ResearchRequest(query="Rail notice"))
+    journal.cancel(owner, canceled)
+    model, search, extractor = local_providers()
+    worker = PostgresResearchWorker(store, model=model, search=search, extractor=extractor)
+    assert worker.run_once() is False
+    assert store.get_job(owner, canceled).status == "canceled" and model.calls == 0
+    journal.submit(owner, "next", ResearchRequest(query="Rail notice"))
+    assert worker.run_once() and model.calls == 2
