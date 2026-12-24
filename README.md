@@ -77,7 +77,7 @@ uv run --offline --locked python -m scripts.run_research_offline --case rail-con
 
 The first finds a separate notice about the cause. The second keeps both dates and cites both notices.
 
-New jobs can also let the model choose one checked action at a time: search, read a page, read an allowed document, or calculate. This is off by default. The example uses made-up documents and fixed replies. `--case blocked` shows a private document and an unknown tool being refused.
+New jobs can also let the model choose one checked action at a time: search, read a page, read an allowed document, or calculate. This is off by default. The example uses made-up documents and fixed replies. `--case blocked` shows a private document and an unknown tool being refused. `--case revise` shows a wrong claim being rejected and corrected.
 
 ```powershell
 uv run --offline --locked python -m scripts.run_actions_offline --case compare

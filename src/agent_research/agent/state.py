@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, Field, JsonValue
 
@@ -46,7 +46,14 @@ class ResearchState(TypedDict):
     actions: NotRequired[list[JsonRecord]]
     reviews: NotRequired[int]
     reviewed_links: NotRequired[int]
-    next_step: NotRequired[Literal["act", "review", "finish"]]
+    next_step: NotRequired[Literal["act", "review", "revise", "finish"]]
+    rejected_findings: NotRequired[list[JsonRecord]]
+    refused_claims: NotRequired[list[list[str]]]
+    checked_report: NotRequired[dict[str, Any]]
+    checked_links: NotRequired[int]
+    returned_links: NotRequired[int]
+    revisions: NotRequired[int]
+    draft_ready: NotRequired[bool]
     sequence: NotRequired[int]
     runtime: NotRequired[JsonRecord]
     unsupported_findings: NotRequired[int]

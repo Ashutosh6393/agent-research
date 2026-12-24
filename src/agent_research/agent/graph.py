@@ -26,10 +26,11 @@ def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], 
         graph.add_conditional_edges("act", partial(_next_action_step, reviewed=reviewed), targets)
         if reviewed:
             graph.add_conditional_edges("assess", partial(_next_action_step, reviewed=False), after_act)
+        graph.add_conditional_edges("verify", _after_report_check, {"synthesize": "synthesize", "act": "act", END: END})
     else:
         _add_search_steps(graph, reviewed="assess" in steps)
+        graph.add_edge("verify", END)
     graph.add_edge("synthesize", "verify")
-    graph.add_edge("verify", END)
     return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
 
 
@@ -49,6 +50,10 @@ def _next_action_step(state: ResearchState, *, reviewed: bool) -> str:
     if step == "act":
         return "act"
     return "assess" if step == "review" and reviewed else _evidence_route(state)
+
+
+def _after_report_check(state: ResearchState) -> str:
+    return {"revise": "synthesize", "act": "act"}.get(state.get("next_step", "finish"), END)
 
 
 def _evidence_route(state: ResearchState) -> str:

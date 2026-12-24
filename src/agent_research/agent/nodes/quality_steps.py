@@ -391,6 +391,11 @@ class QualitySteps:
             if len(verified) < len(draft.findings):
                 issues.append("unsupported_claim")
         unsupported_findings = len(draft.findings) - len(verified)
+        verdicts = {review.index: review.verdict for review in reviews}
+        rejected: list[JsonRecord] = [{
+            "statement": claim.statement, "evidence_ids": [str(key) for key in claim.evidence_ids],
+            "problem": verdict if (verdict := verdicts.get(index)) and verdict != "supported" else "invalid_citation",
+        } for index, claim in enumerate(draft.findings) if index not in verified] if reviews else []
         accepted = [claim for claim in verified.values() if not any(
             disputed.intersection(known[key].associated_subquestion_ids) for key in claim.evidence_ids
         )]
@@ -466,4 +471,4 @@ class QualitySteps:
             ]))
         return {"report": report.model_dump(mode="json"), "issues": [*issues, *notes],
                 "coverage": [row.model_dump(mode="json") for row in coverage.values()],
-                "unsupported_findings": unsupported_findings}
+                "unsupported_findings": unsupported_findings, "rejected_findings": rejected}

@@ -16,6 +16,7 @@ from agent_research.agent.checkpoints import PostgresProgress
 from agent_research.agent.nodes.actions import MAX_TURNS, ActionSteps
 from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
+from agent_research.agent.nodes.report_review import MAX_REVISIONS, ReportReview
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, SearchStrategy, WorkflowStop
@@ -44,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 SEARCH_WORKFLOW = 2
 ACTION_WORKFLOW = 3
+# The turn, round, and revision limits stop a run first. This is a backstop.
+MAX_STEPS = 40
 
 
 class RunResult(BaseModel):
@@ -237,8 +240,24 @@ class ModelCalls:
                 "does not answer why."
             )
         plan = ResearchPlan.model_validate(state["plan"])
+        revision = {}
+        rejected = state.get("rejected_findings")
+        checked = state.get("checked_report")
+        if rejected and checked:
+            instruction += (
+                " This is a revision. The approved findings stay in the report, so do not repeat them. "
+                "Return only replacements for the rejected findings. Correct each one to match the evidence, "
+                "or leave it out."
+            )
+            revision = {
+                "approved_findings": [row["statement"] for row in checked["report"]["key_findings"]],
+                "rejected_findings": [
+                    {"statement": row["content"], "problem": row["problem"], "evidence_ids": row["evidence_ids"]}
+                    for row in safe_evidence([{**row, "content": row["statement"]} for row in rejected])],
+            }
         return json.dumps({
             "instruction": instruction,
+            **revision,
             "question": self.request.query,
             "subquestions": {item.id: item.question for item in plan.sub_questions},
             "evidence": safe_evidence(state["evidence"], execution_id=state["execution_id"]),
@@ -362,7 +381,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         store.start_run(owner_id, job_id, start)
 
     saver = PostgresProgress(managed.journal, managed.claim) if managed else None
-    config: RunnableConfig = {"configurable": {"thread_id": str(start.execution_id)}, "recursion_limit": 16}
+    config: RunnableConfig = {"configurable": {"thread_id": str(start.execution_id)}, "recursion_limit": MAX_STEPS}
     checkpoint = saver.get_tuple(config) if saver is not None else None
     saved_state = checkpoint.checkpoint["channel_values"] if checkpoint else {}
     # Old runs must keep their tool order because saved calls are keyed by position.
@@ -425,7 +444,10 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             del steps["search"], steps["extract"]
             steps["act"] = actions.act
             if quality is not None:
-                steps["assess"] = actions.assess(quality.assess)
+                # Each revision and each return to research adds a draft and a check.
+                calls.max_calls += 2 * (MAX_REVISIONS + request.max_iterations)
+                review = ReportReview(quality)
+                steps.update(assess=actions.assess(quality.assess), synthesize=review.synthesize, verify=review.verify)
         if managed:
             def restore(runtime: dict) -> None:
                 calls.restore(runtime["calls"])
@@ -460,7 +482,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                 restore(result["runtime"])
         else:
             graph = build_graph(steps, clock)
-            result = graph.invoke(state, {"recursion_limit": 16})
+            result = graph.invoke(state, {"recursion_limit": MAX_STEPS})
         time_left()
         issues = list(dict.fromkeys(result["issues"]))
         outcome: RunOutcome = "partial" if issues else "completed"

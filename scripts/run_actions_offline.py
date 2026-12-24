@@ -35,11 +35,13 @@ CASES = {
     "compare": COMPARE,
     "blocked": [*COMPARE[:2], COMPARE[2] | {"document_id": "private-plan"},
                 {"tool": "run_python", "subquestion_id": "total"}, {"tool": "assess"}],
+    "revise": [COMPARE[2], COMPARE[4]],
 }
 
 
 class FixedActionModel:
     def __init__(self, case: str):
+        self.case = case
         self.actions = iter(CASES[case])
 
     def generate_structured(self, task, schema):
@@ -50,6 +52,9 @@ class FixedActionModel:
                 {"id": "seats", "question": "How many seats does the team need?"},
                 {"id": "total", "question": "What is the monthly total?", "priority": "low"},
             ], "search_queries": [{"query": "Basic plan price", "subquestion_id": "price"}]}
+            if self.case == "revise":
+                data["sub_questions"] = data["sub_questions"][1:2]
+                data["search_queries"][0]["subquestion_id"] = "seats"
         elif schema is ActionProposal:
             data = next(self.actions, {"tool": "assess"})
         elif schema is EvidenceReview:
@@ -61,9 +66,14 @@ class FixedActionModel:
             data = {"reviews": [{"index": claim["index"], "verdict": "supported",
                                  "citation_choices": [row["choice"] for row in claim["citation_options"]]}
                                 for claim in payload["claims"]]}
+            if "15 seats" in payload["claims"][0]["statement"]:
+                data["reviews"][0].update(verdict="contradicted", citation_choices=[])
         else:
             data = {"findings": [{"statement": row["content"], "evidence_ids": [row["evidence_id"]], "confidence": 0.9}
                                  for row in payload["evidence"]]}
+            if self.case == "revise" and "rejected_findings" not in payload:
+                data["findings"][0]["statement"] = "The field team needs 15 seats."
+                print("Draft 1 says 15 seats. The document says 12, so the reviewer rejects it.")
         return data, ModelUsage(provider="fixture", model="fixed-actions", attempt=1, cost_usd=Decimal("0.01"))
 
 

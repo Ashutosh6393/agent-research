@@ -57,7 +57,7 @@ Integration tests and demos need `AGENT_RESEARCH_TEST_DATABASE_URL`. It must poi
 
 Each database test creates its own schema and drops it afterwards, so separate pytest processes can share one test database. The Redis tests also need `AGENT_RESEARCH_TEST_REDIS_URL`.
 
-`tests/integration/test_recovery_benchmark.py` is the slow one (several minutes). Its three cases are independent. Select one with `-k extract`, `-k synthesize`, or `-k verify`. Each worker in this test has a 90-second limit, and it fails on a busy machine. Run at most two of its cases together, with nothing else running. Other test files can run about four at a time.
+`tests/integration/test_recovery_benchmark.py` is the slow one (several minutes). Its three cases are independent. Select one with `-k extract`, `-k synthesize`, or `-k verify`. Each worker in this test has a 90-second limit, and it fails on a busy machine. Run its cases one at a time, with nothing else running. Other test files can run about four at a time.
 
 ### `.env` affects tests
 
@@ -71,7 +71,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 1. `api/routes/research.py` checks the caller, the rate limit, and the `Idempotency-Key`, then `ExecutionJournal.submit` saves a queued job.
 2. `workers/postgres.py` claims the job (`FOR UPDATE SKIP LOCKED`, with a lease that expires) and calls `run_research`.
 3. `research/services/run.py` wires everything together: limits, budget, model router, replay wrappers, checkpoints, and the final status. Start here to understand a run.
-4. `agent/graph.py` defines the one LangGraph workflow: `plan → search → extract → assess → (search again, or synthesize) → verify`. `assess` exists only when a quality reviewer is passed. With `AGENT_RESEARCH_RESEARCH_ACTIONS_ENABLED` on, new jobs use `act` in place of `search` and `extract`: the model proposes one action per turn and `agent/nodes/actions.py` checks it, then runs it. Off by default.
+4. `agent/graph.py` defines the one LangGraph workflow: `plan → search → extract → assess → (search again, or synthesize) → verify`. `assess` exists only when a quality reviewer is passed. With `AGENT_RESEARCH_RESEARCH_ACTIONS_ENABLED` on, new jobs use `act` in place of `search` and `extract`: the model proposes one action per turn and `agent/nodes/actions.py` checks it, then runs it. `agent/nodes/report_review.py` then decides after each check: revise the draft (at most twice), return to `act`, or finish with the best checked report. Off by default.
 5. The report is `completed`, or `partial` if any issue remains. Other outcomes are `failed`, `timed_out`, and `canceled`.
 
 | Folder in `src/agent_research/` | Job |

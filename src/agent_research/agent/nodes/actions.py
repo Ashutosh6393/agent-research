@@ -101,13 +101,13 @@ class ActionResult(NamedTuple):
     outcome: str = "done"
 
 
-def _links(evidence: list[JsonRecord]) -> int:
+def evidence_links(evidence: list[JsonRecord]) -> int:
     """Count links between excerpts and questions. A new link is something new to review."""
     return sum(len(cast(list, row["associated_subquestion_ids"])) for row in evidence)
 
 
 def _stop(state: ResearchState, issue: str | None = None) -> dict:
-    new = _links(state.get("evidence", [])) > state.get("reviewed_links", 0)
+    new = evidence_links(state.get("evidence", [])) > state.get("reviewed_links", 0)
     return {"next_step": "review" if new else "finish",
             "issues": [*state["issues"], *([issue] if issue else [])]}
 
@@ -193,7 +193,7 @@ class ActionSteps:
             missing = any(row["status"] != "covered" for row in output["coverage"])
             again = (missing and bool(actions) and actions[-1]["tool"] == "assess" and len(actions) < MAX_TURNS
                      and reviews < self.calls.request.max_iterations)
-            return {**output, "reviews": reviews, "reviewed_links": _links(output["evidence"]),
+            return {**output, "reviews": reviews, "reviewed_links": evidence_links(output["evidence"]),
                     "next_step": "act" if again else "finish"}
         return step
 
