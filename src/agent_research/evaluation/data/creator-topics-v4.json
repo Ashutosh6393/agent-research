@@ -185,7 +185,13 @@
           "url": "https://aa.usno.navy.mil/faq/leap_years",
           "title": "Leap Years",
           "origin": "U.S. Naval Observatory",
-          "passage": "years evenly divisible by 4 are leap years, with the exception of centurial years that are not evenly divisible by 400"
+          "passage": "years evenly divisible by 4 are leap years, with the exception of centurial years that are not evenly divisible by 400",
+          "reviewed_alternatives": [
+            {
+              "url": "https://aa.usno.navy.mil/faq/calendars",
+              "passage": "Every year that is exactly divisible by four is a leap year, except for years that are exactly divisible by 100, but these centurial years are leap years if they are exactly divisible by 400."
+            }
+          ]
         },
         {
           "id": "century-examples",

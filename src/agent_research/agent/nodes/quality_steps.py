@@ -396,7 +396,9 @@ class QualitySteps:
                 explain=normalize_calendar,
             )
             if calendar_claims:
-                accepted = [claim for claim in accepted if claim not in dated] + calendar_claims
+                checked_text = {normalized(claim.statement) for claim in calendar_claims}
+                accepted = [claim for claim in accepted if claim not in dated
+                            and normalized(claim.statement) not in checked_text] + calendar_claims
         report, notes = verify_draft(self.calls.request.query, questions, evidence, ReportDraft(findings=accepted))
         coverage = {row.subquestion_id: row for row in map(Coverage.model_validate, state.get("coverage", []))}
         if calendar_claims:

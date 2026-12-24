@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -19,6 +20,8 @@ from agent_research.tools.search.tavily import SearchFailure
 from .quality import YEAR, named_years, normalized
 
 INSTITUTIONAL_SUFFIXES = (".gov", ".mil", ".edu", ".gov.uk", ".ac.uk", ".gov.au", ".edu.au", ".gc.ca")
+EXCERPT_SIZE = 500
+SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
 
 def institutional_host(host: str | None) -> bool:
@@ -41,11 +44,20 @@ def excerpt_starts(text: str, years: set[str]) -> list[int]:
             if match[0] not in missing:
                 continue
             start = max(0, match.start() - 175)
-            starts.append(start)
-            missing.difference_update(YEAR.findall(text[start:start + 500]))
+            year_ends: dict[str, int] = {}
+            for anchor in YEAR.finditer(text, start, start + EXCERPT_SIZE):
+                if anchor[0] in missing:
+                    year_ends.setdefault(anchor[0], anchor.end())
+            # Move back only if the window still contains every year it was about to cover.
+            earliest = max(year_ends.values(), default=match.end()) - EXCERPT_SIZE
+            boundaries = SENTENCE_BOUNDARY.finditer(text, max(0, earliest - 1), start)
+            aligned = max((boundary.end() for boundary in boundaries), default=0 if earliest <= 0 else start)
+            if aligned not in starts:
+                starts.append(aligned)
+            missing.difference_update(year_ends)
             if len(starts) == 2 or not missing:
                 break
-    for start in (0, 500):
+    for start in (0, EXCERPT_SIZE):
         if len(starts) == 2:
             break
         if start < len(text) and start not in starts:
@@ -316,7 +328,7 @@ class Retrieval:
             if not years and self.review_sources and institutional_host(source.canonical_url.host):
                 years = set().union(*years_by_question.values())
             for start in excerpt_starts(text, years):
-                size = min(500, self.excerpt_chars_left)
+                size = min(EXCERPT_SIZE, self.excerpt_chars_left)
                 excerpt = text[start:start + size].strip()
                 if excerpt:
                     matches = matching_year_questions(excerpt, years_by_question, source)

@@ -37,6 +37,7 @@ from test_pipeline_run import owned_store as owned_store  # type: ignore[missing
     pytest.param(False, False, True, True, True, "calendar", id="calendar-citation-recovery"),
     pytest.param(False, False, True, True, True, "strong-review", id="dedicated-final-review"),
     pytest.param(False, False, True, True, True, "normalized-prose", id="stable-calendar-facts"),
+    pytest.param(False, False, True, True, True, "full-rule", id="full-calendar-rule"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
@@ -52,12 +53,24 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         dataset_name = "creator-topics-v4.json"
     calendar_case = wire_review == "calendar"
     normalize_prose = wire_review == "normalized-prose"
-    strong_review = wire_review in {"strong-review", "normalized-prose"}
+    full_rule = wire_review == "full-rule"
+    strong_review = wire_review in {"strong-review", "normalized-prose", "full-rule"}
     primary_model_id = "openai/gpt-4o-mini" if strong_review else "calendar"
     use_calendar = calendar_case or strong_review
     official_url = "https://aa.usno.navy.mil/faq/calendars" if use_calendar else OFFICIAL_URL
-    if use_calendar:
-        official_excerpt = "For example, the years 1700, 1800, and 1900 are not leap years, but the year 2000 is."
+    if full_rule:
+        if path := os.environ.get("AGENT_RESEARCH_FULL_CALENDAR_TEXT"):
+            official_excerpt = Path(path).read_text(encoding="utf-8")
+        else:
+            official_excerpt = "General calendar context. " * 30 + (
+                "The Gregorian leap year rule is: Every year that is exactly divisible by four is a leap year, "
+                "except for years that are exactly divisible by 100, but these centurial years are leap years "
+                "if they are exactly divisible by 400. For example, the years 1700, 1800, and 1900 are not "
+                "leap years, but the year 2000 is."
+            )
+    elif use_calendar:
+        official_excerpt = ("A century year is a leap year only if it is exactly divisible by 400. "
+                            "For example, the years 1700, 1800, and 1900 are not leap years, but the year 2000 is.")
         if path := os.environ.get("AGENT_RESEARCH_SAVED_CALENDAR_REPORT"):
             saved = json.loads(Path(path).read_text(encoding="utf-8"))["candidate"]
             source_id = next(s["source_id"] for s in saved["sources"] if s["canonical_url"] == official_url)
@@ -284,7 +297,12 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     sources = {row["source_id"]: row["canonical_url"] for row in candidate["sources"]}
     evidence = {row["evidence_id"]: row["source_id"] for row in candidate["evidence"]}
     findings = candidate["report"]["key_findings"]
-    if calendar_case:
+    if full_rule:
+        assert len(findings) == 3
+        assert set(FACTS.values()) <= {row["statement"] for row in findings}
+        score = result["scores"]["supporting_findings"]
+        assert (score["passed_items"], score["checked_items"]) == (1, 1)
+    elif calendar_case:
         assert {row["statement"] for row in findings} == {"1900 was not a leap year.", "2000 was a leap year."}
         assert "claim_review_invalid_choice" in result["issues"]
     elif draft_fails:
@@ -335,6 +353,6 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     if strong_review:
         assert dispatched == [(schema, primary_model_id) for schema in calls[:-1]] + [(ClaimReviews, FINAL_REVIEW_MODEL)]
         assert "official calendar example" not in candidate["report"]["methodology"]
-        assert result["scores"]["citation_support"]["passed_items"] == 2
+        assert result["scores"]["citation_support"]["passed_items"] == (3 if full_rule else 2)
     if normalize_prose:
         assert "Published the requested Gregorian year facts" in candidate["report"]["methodology"]
