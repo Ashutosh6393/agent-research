@@ -84,8 +84,9 @@ class Calls(Protocol):
 
 class QualitySteps:
     def __init__(self, reviewer: StructuredModelProvider, calls: Calls, retrieval: Retrieval, *,
-                 allow_follow_up: bool = True):
+                 allow_follow_up: bool = True, final_reviewer: StructuredModelProvider | None = None):
         self.reviewer = reviewer
+        self.final_reviewer = final_reviewer if final_reviewer is not None else reviewer
         self.calls = calls
         self.retrieval = retrieval
         self.allow_follow_up = allow_follow_up
@@ -211,7 +212,7 @@ class QualitySteps:
             "missing": missing, "already_tried": sorted(retrieval.tried),
         })
         synth = self.calls.synthesis_task(state)
-        remaining_steps = [(self.reviewer, rating_task), (self.calls.model, synth), (self.reviewer, synth)]
+        remaining_steps = [(self.reviewer, rating_task), (self.calls.model, synth), (self.final_reviewer, synth)]
         if self.calls.can_reserve([(self.reviewer, follow_up_task), *remaining_steps]):
             try:
                 follow_up = self.calls.reply(follow_up_task, FollowUp, provider=self.reviewer)
@@ -259,8 +260,8 @@ class QualitySteps:
 
     def synthesize(self, state: ResearchState) -> dict:
         task = self.calls.synthesis_task(state)
-        if not self.calls.can_reserve([(self.calls.model, task), (self.reviewer, task)]):
-            if self.retrieval.review_sources and self.calls.can_reserve([(self.reviewer, task)]):
+        if not self.calls.can_reserve([(self.calls.model, task), (self.final_reviewer, task)]):
+            if self.retrieval.review_sources and self.calls.can_reserve([(self.final_reviewer, task)]):
                 draft = self._draft_from_excerpt(state)
                 if draft is not None:
                     return {"draft": draft.model_dump(mode="json"), "draft_from_excerpt": True}
@@ -361,7 +362,7 @@ class QualitySteps:
                 "evidence": review_rows,
             })
             try:
-                review = self.calls.reply(task, ClaimReviews, provider=self.reviewer)
+                review = self.calls.reply(task, ClaimReviews, provider=self.final_reviewer)
                 reviews = resolve_review_quotes(review.reviews, sentences, choices=choices)
                 rejections: Counter[str] = Counter()
                 visible = [Evidence.model_validate(row) for row in safe_rows]

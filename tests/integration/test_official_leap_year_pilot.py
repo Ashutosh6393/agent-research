@@ -1,5 +1,6 @@
 import json
 import os
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -15,6 +16,7 @@ from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, Fol
 from agent_research.agent.nodes.reporting import ReportDraft
 from agent_research.config import Settings
 from agent_research.evaluation.dataset import DEFAULT_DATASET, load_dataset
+from agent_research.llm.cloudflare import FINAL_REVIEW_MODEL, create_cloudflare_router
 from agent_research.llm.openai import create_openai_provider
 from agent_research.llm.router import ModelRoute, ModelRouter
 from agent_research.reliability.errors import FailureCode, ProviderFailure
@@ -32,12 +34,14 @@ from test_pipeline_run import owned_store as owned_store  # type: ignore[missing
     pytest.param(False, False, True, True, True, "legacy", id="final-review-format"),
     pytest.param(False, False, True, True, True, "choices", id="claim-citation-choices"),
     pytest.param(False, False, True, True, True, "calendar", id="calendar-citation-recovery"),
+    pytest.param(False, False, True, True, True, "strong-review", id="dedicated-final-review"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
 ):
     requested_hosts = []
     calls: list[type[BaseModel]] = []
+    dispatched = []
     authority = "aa.usno.navy.mil"
     extra_url = "https://aa.usno.navy.mil/faq/time"
     now = datetime(2025, 1, 1, tzinfo=timezone.utc)
@@ -45,8 +49,11 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     if use_numbered:
         dataset_name = "creator-topics-v4.json"
     calendar_case = wire_review == "calendar"
-    official_url = "https://aa.usno.navy.mil/faq/calendars" if calendar_case else OFFICIAL_URL
-    if calendar_case:
+    strong_review = wire_review == "strong-review"
+    primary_model_id = "openai/gpt-4o-mini" if strong_review else "calendar"
+    use_calendar = calendar_case or strong_review
+    official_url = "https://aa.usno.navy.mil/faq/calendars" if use_calendar else OFFICIAL_URL
+    if use_calendar:
         official_excerpt = "For example, the years 1700, 1800, and 1900 are not leap years, but the year 2000 is."
         if path := os.environ.get("AGENT_RESEARCH_SAVED_CALENDAR_REPORT"):
             saved = json.loads(Path(path).read_text(encoding="utf-8"))["candidate"]
@@ -55,7 +62,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                                     and "1900" in e["content"] and "2000" in e["content"])
     else:
         official_excerpt = official_text()
-    if not calendar_case and (draft_fails or use_numbered) and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
+    if not use_calendar and (draft_fails or use_numbered) and not os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT"):
         dataset = load_dataset(DEFAULT_DATASET.with_name("creator-topics-v3.json"))
         case = next(case for case in dataset.cases if case.id == "gregorian-leap-years")
         official_excerpt = " ".join(row.aliases[-1] for row in case.findings)
@@ -101,8 +108,12 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                 return {"raw": raw, "parsed": None, "parsing_error": error}
 
     class Model:
+        def __init__(self, model_id: str = primary_model_id):
+            self.model_id = model_id
+
         def generate_structured[Reply: BaseModel](self, task: str, schema: type[Reply]) -> tuple[Reply, ModelUsage]:
             calls.append(schema)
+            dispatched.append((schema, self.model_id))
             payload = json.loads(task)
             reply: dict[str, object]
             if schema is ResearchPlan:
@@ -114,7 +125,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
             elif schema is EvidenceReview:
                 if wire_review and calls.count(EvidenceReview) == 1:
                     return schema.model_validate({"assessments": []}), ModelUsage(
-                        provider="fixture", model="calendar", attempt=1,
+                        provider="fixture", model=self.model_id, attempt=1,
                     )
                 if no_retry and not null_conflicts:
                     if calls.count(EvidenceReview) == 2:
@@ -155,7 +166,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                         ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
                     ]
                     reply = {"reviews": reviews}
-                    if wire_review == "choices":
+                    if wire_review in {"choices", "strong-review"}:
                         for (year, finding), review in zip(zip(FACTS, payload["claims"], strict=True), reviews,
                                                           strict=True):
                             if "citation_options" in finding:
@@ -166,7 +177,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                                 review["citations"] = [{"evidence_id": "00000000-0000-0000-0000-000000000001",
                                                         "sentence": 1}]
                     if wire_review:
-                        final_adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
+                        final_adapter = create_openai_provider(model_id=self.model_id, api_key=SecretStr("fixture"),
                             model_factory=lambda **_: FinalReviewReply({"reviews": [*reviews, {"index": "9"}]}))
                         result = final_adapter.generate_structured(task, schema)
                         assert [row["index"] for row in payload["claims"]] == [0, 1]
@@ -204,11 +215,20 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                      "confidence": 0.9} for row in coverage if row["status"] == "covered"
                     and (not calendar_case or row["subquestion_id"] == "2000")
                 ]}
-            return schema.model_validate(reply), ModelUsage(provider="fixture", model="calendar", attempt=1)
+            return schema.model_validate(reply), ModelUsage(provider="fixture", model=self.model_id, attempt=1)
 
     model = Model()
     settings = Settings(_env_file=None, cloudflare_api_token=SecretStr("fixture"), tavily_api_key=SecretStr("fixture"),
-                        cloudflare_openai_max_call_usd=Decimal("0.05"), cloudflare_xai_max_call_usd=Decimal("0.05"))
+                        cloudflare_account_id="a" * 32, cloudflare_gateway_id="offline",
+                        cloudflare_openai_model="openai/gpt-4o-mini", cloudflare_xai_model="xai/grok",
+                        cloudflare_openai_max_call_usd=Decimal("0.05"), cloudflare_xai_max_call_usd=Decimal("0.05"),
+                        cloudflare_final_review_model=FINAL_REVIEW_MODEL if strong_review else None,
+                        cloudflare_final_review_max_call_usd=Decimal("0.05") if strong_review else None)
+    review_route = None
+    if strong_review:
+        configured_review = create_cloudflare_router(settings, model_factory=lambda **_: None).final_review
+        assert configured_review is not None
+        review_route = replace(configured_review, client=Model(FINAL_REVIEW_MODEL))
     monkeypatch.setattr(run_benchmark_pilot, "Settings", lambda: settings)
     def stop_on_failure(event):
         if review_fails and not no_retry and event.kind == "failure":
@@ -216,7 +236,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
 
     monkeypatch.setattr(run_benchmark_pilot, "create_cloudflare_router",
                         lambda _: ModelRouter(primary=ModelRoute("fixture", model, lambda *_: Decimal("0.05")),
-                                              on_event=stop_on_failure))
+                                              on_event=stop_on_failure, final_review=review_route))
     monkeypatch.setattr(run_benchmark_pilot, "create_tavily_provider",
                         lambda **options: create_tavily_provider(**options, transport=httpx.MockTransport(search)))
     monkeypatch.setattr(run_benchmark_pilot, "PageExtractor", Reader)
@@ -278,3 +298,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
             assert sum(Decimal(row["reserved_usd"]) for row in result["model_events"]
                        if row["reserved_usd"] is not None) == Decimal("0.30")
         assert "private provider payload" not in output.read_text(encoding="utf-8")
+    if strong_review:
+        assert dispatched == [(schema, primary_model_id) for schema in calls[:-1]] + [(ClaimReviews, FINAL_REVIEW_MODEL)]
+        assert "official calendar example" not in candidate["report"]["methodology"]
+        assert result["scores"]["citation_support"]["passed_items"] == 2

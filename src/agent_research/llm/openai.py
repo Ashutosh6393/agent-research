@@ -29,13 +29,14 @@ class OpenAIModelProvider:
 class ConfiguredOpenAIProvider:
     def __init__(self, model_id: str, api_key: SecretStr, model_factory: Callable[..., Any],
                  estimate_cost: Callable[[str, int], Decimal | None] | None, *,
-                 base_url: str | None = None, provider: str = "openai"):
+                 base_url: str | None = None, provider: str = "openai", use_completion_limit: bool = False):
         self.model_id = model_id
         self.api_key = api_key
         self._factory = model_factory
         self._estimate = estimate_cost
         self._base_url = base_url
         self._provider = provider
+        self._use_completion_limit = use_completion_limit
 
     def estimate_cost(self, task: str, output_tokens: int) -> Decimal | None:
         return self._estimate(task, output_tokens) if self._estimate else None
@@ -46,8 +47,9 @@ class ConfiguredOpenAIProvider:
     def generate_limited[Reply: BaseModel](self, task: str, schema: type[Reply], *,
                                             timeout_seconds: float, output_tokens: int) -> tuple[Reply, ModelUsage]:
         endpoint = {"base_url": self._base_url} if self._base_url is not None else {}
+        limit = {"max_completion_tokens" if self._use_completion_limit else "max_tokens": output_tokens}
         model = self._factory(model=self.model_id, api_key=self.api_key, timeout=timeout_seconds,
-                              max_retries=0, max_tokens=output_tokens, **endpoint)
+                              max_retries=0, **limit, **endpoint)
         try:
             result = model.with_structured_output(schema, include_raw=True, method="function_calling").invoke(
                 model_messages(task),

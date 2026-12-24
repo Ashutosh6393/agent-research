@@ -79,11 +79,13 @@ def main(argv: list[str] | None = None) -> None:
                                         include_domains=(args.source_domain,) if args.source_domain else ())
     except ValueError as error:
         parser.error(str(error))
-    if model_cap > settings.max_budget_usd or any(
-        limit is not None and limit * 6 > model_cap
-        for limit in (settings.cloudflare_openai_max_call_usd, settings.cloudflare_xai_max_call_usd)
-    ):
-        parser.error("The report cap must allow six calls at either configured route's maximum cost")
+    main_limits = [settings.cloudflare_openai_max_call_usd]
+    if not args.no_retry:
+        main_limits.append(settings.cloudflare_xai_max_call_usd)
+    max_main = max((limit for limit in main_limits if limit is not None), default=Decimal(0))
+    final_limit = settings.cloudflare_final_review_max_call_usd if router.final_review else max_main
+    if final_limit is None or model_cap > settings.max_budget_usd or 5 * max_main + final_limit > model_cap:
+        parser.error("The report cap must allow five standard calls and one final review")
     url = local_url()
     events: list[RouteEvent] = []
     previous_observer = router.on_event

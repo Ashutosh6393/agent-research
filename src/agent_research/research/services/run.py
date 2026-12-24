@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from agent_research.agent.graph import build_graph
 from agent_research.agent.checkpoints import PostgresProgress
+from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
@@ -67,14 +68,23 @@ class ModelCalls:
         self.physical_attempts = 0
         self.retry_count = 0
         self.fallback_count = 0
+        self.final_review: ModelRoute | None = None
+
+    def final_review_snapshot(self) -> list[str | None] | None:
+        if self.final_review is None:
+            return None
+        return [self.final_review.model_id, str(self.final_review.estimate("", self.limits.output_tokens))]
 
     def snapshot(self) -> dict:
         return {"attempts": self.attempts, "physical_attempts": self.physical_attempts,
                 "reserved": str(self.reserved), "retry_count": self.retry_count, "fallback_count": self.fallback_count,
                 "usage": [row.model_dump(mode="json") for row in self.usage],
-                "router_budget": self.router_budget.snapshot() if self.router_budget is not None else []}
+                "router_budget": self.router_budget.snapshot() if self.router_budget is not None else [],
+                "final_review_route": self.final_review_snapshot()}
 
     def restore(self, state: dict) -> None:
+        if state.get("final_review_route") != self.final_review_snapshot():
+            raise WorkflowStop("final_review_route_changed")
         self.attempts, self.physical_attempts = state["attempts"], state["physical_attempts"]
         self.retry_count, self.fallback_count = state["retry_count"], state["fallback_count"]
         self.reserved = Decimal(state["reserved"])
@@ -111,7 +121,10 @@ class ModelCalls:
         if self.attempts + len(tasks) > self.max_calls:
             return False
         if self.router is not None and self.router_budget is not None:
-            estimates = [self.router.primary.estimate(task, self.limits.output_tokens) for _, task in tasks]
+            estimates = [self.final_review.estimate("", self.limits.output_tokens)
+                         if self.final_review is not None and provider is self.final_review.client
+                         else self.router.primary.estimate(task, self.limits.output_tokens)
+                         for provider, task in tasks]
             if any(estimate is None or not estimate.is_finite() or estimate <= 0 for estimate in estimates):
                 return False
             total = sum((estimate for estimate in estimates if estimate is not None), Decimal(0))
@@ -130,9 +143,16 @@ class ModelCalls:
                 raise WorkflowStop("model_budget_limit")
             self.attempts += 1
             try:
+                hold = Decimal(0)
+                if self.final_review is not None and schema is not ClaimReviews:
+                    final_price = self.final_review.estimate("", self.limits.output_tokens)
+                    if final_price is None:
+                        raise WorkflowStop("model_price_unknown")
+                    hold = final_price
                 reply, _ = self.router.route(task, schema, deadline=self.router.retry.clock() + seconds,
                                              budget=self.router_budget, output_tokens=self.limits.output_tokens,
-                                             on_usage=self.record_usage, observe=self.record_routed_event)
+                                             on_usage=self.record_usage, observe=self.record_routed_event,
+                                             reserve_for_later=hold)
             except ProviderFailure as error:
                 if error.code == FailureCode.DEADLINE:
                     raise WorkflowStop(error.code.value, outcome="timed_out") from None
@@ -298,7 +318,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             router = ModelRouter(primary=wrap_route(router.primary),
                                  backup=wrap_route(router.backup) if router.backup else None,
                                  breaker=router.breaker, retry=router.retry, on_event=router.on_event,
-                                 allow_recovery=router.allow_recovery)
+                                 allow_recovery=router.allow_recovery,
+                                 final_review=wrap_route(router.final_review) if router.final_review else None)
         else:
             def estimate(task: str, tokens: int) -> Decimal | None:
                 estimator = getattr(model, "estimate_cost", None)
@@ -319,6 +340,10 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     legacy_workflow = checkpoint is not None and saved_state.get("format_version", 1) == 1
     if legacy_workflow and not saved_state.get("runtime", {}).get("quality"):
         quality_review = None
+    saved_calls = saved_state.get("runtime", {}).get("calls", {})
+    if router is not None and checkpoint is not None and not saved_calls.get("final_review_route"):
+        # Continue older jobs with the model they would have used before this option existed.
+        router.final_review = None
 
     def time_left() -> float:
         remaining = deadline - clock()
@@ -344,7 +369,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         if quality_review is not None:
             # Plan, synthesis, final review, one review per round, and follow-ups between rounds.
             calls.max_calls = 2 + 2 * request.max_iterations
+            calls.final_review = router.final_review if router is not None else None
             quality = QualitySteps(quality_review, calls, retrieval,
+                                   final_reviewer=calls.final_review.client if calls.final_review else None,
                                    allow_follow_up=search_strategy in {None, "targeted"})
             steps.update(assess=quality.assess, synthesize=quality.synthesize, verify=quality.verify)
         if managed:

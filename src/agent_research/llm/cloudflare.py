@@ -1,9 +1,14 @@
+import json
 import re
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
+from langchain_core.utils.function_calling import convert_to_openai_tool
+
+from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.config import Settings
+from agent_research.guardrails.text import model_messages
 from agent_research.reliability.breaker import Breaker
 
 from .openai import ConfiguredOpenAIProvider
@@ -12,6 +17,11 @@ from .router import ModelRoute, ModelRouter
 ACCOUNT_ID = re.compile(r"[0-9a-fA-F]{32}")
 GATEWAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
+FINAL_REVIEW_MODEL = "openai/gpt-5.4-mini-2026-03-17"
+FINAL_INPUT_LIMIT = 16_000
+FINAL_OUTPUT_LIMIT = 1_200
+# Uncached standard rates at both limits, rounded up for billing headroom.
+FINAL_MIN_RESERVATION = Decimal("0.02")
 
 
 def _model_reference(value: str | None, providers: set[str], name: str) -> str:
@@ -59,7 +69,32 @@ def create_cloudflare_router(settings: Settings, *, model_factory: Callable[...,
             return price
 
         client = ConfiguredOpenAIProvider(model, token, create_model, estimate, base_url=base_url, provider=provider)
-        return ModelRoute(provider, client, estimate)
+        return ModelRoute(provider, client, estimate, model_id=model)
+
+    final = None
+    if (review_model := settings.cloudflare_final_review_model) is not None:
+        if review_model != FINAL_REVIEW_MODEL:
+            raise ValueError("Select the approved Cloudflare final review model")
+        review_cost = settings.cloudflare_final_review_max_call_usd
+        if review_cost is None or review_cost < FINAL_MIN_RESERVATION:
+            raise ValueError("Set a final review maximum cost of at least $0.02")
+        tool = convert_to_openai_tool(ClaimReviews)
+
+        def review_estimate(task: str, tokens: int) -> Decimal | None:
+            prepared = model_messages(task)
+            messages = ([{"role": "user", "content": prepared}] if isinstance(prepared, str)
+                        else [{"role": role, "content": content} for role, content in prepared])
+            request = json.dumps({"messages": messages, "tools": [tool]}, ensure_ascii=True)
+            # One token per serialized byte is conservative for text, with extra room for framing.
+            if tokens > FINAL_OUTPUT_LIMIT or len(request.encode("ascii")) + 1024 > FINAL_INPUT_LIMIT:
+                return None
+            return review_cost
+
+        reviewer = ConfiguredOpenAIProvider(review_model, token, create_model, review_estimate, base_url=base_url,
+                                            use_completion_limit=True)
+        final = ModelRoute("openai", reviewer, review_estimate, model_id=review_model)
+    elif settings.cloudflare_final_review_max_call_usd is not None:
+        raise ValueError("Select a final review model before setting its maximum cost")
 
     return ModelRouter(primary=route("openai", primary, primary_cost), backup=route("xai", backup, backup_cost),
-                       breaker=breaker)
+                       breaker=breaker, final_review=final)

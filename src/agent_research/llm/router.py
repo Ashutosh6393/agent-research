@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.guardrails.text import repair_task
 from agent_research.reliability.breaker import Breaker, ProviderBreaker
 from agent_research.reliability.budget import ModelBudget
@@ -20,6 +21,7 @@ class ModelRoute:
     provider: str
     client: StructuredModelProvider
     estimate: Callable[[str, int], Decimal | None]
+    model_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,11 +39,12 @@ class RouteEvent:
 class ModelRouter:
     def __init__(self, *, primary: ModelRoute, backup: ModelRoute | None = None, retry: RetryPolicy | None = None,
                  breaker: Breaker | None = None, on_event: Callable[[RouteEvent], None] | None = None,
-                 allow_recovery: bool = True):
+                 allow_recovery: bool = True, final_review: ModelRoute | None = None):
         if backup is not None and primary.provider == backup.provider:
             raise ValueError("Primary and backup must have different provider names")
         self.primary = primary
         self.backup = backup
+        self.final_review = final_review
         self.retry = retry or RetryPolicy()
         self.breaker = breaker or ProviderBreaker()
         self.on_event = on_event or (lambda _: None)
@@ -50,12 +53,14 @@ class ModelRouter:
     def route[Reply: BaseModel](self, task: str, schema: type[Reply], *, deadline: float, budget: ModelBudget,
                                output_tokens: int = 1200, cancelled: Callable[[], bool] = lambda: False,
                                on_usage: Callable[[ModelUsage], None] = lambda _: None,
-                               observe: Callable[[RouteEvent], None] = lambda _: None) -> tuple[Reply, ModelUsage]:
+                               observe: Callable[[RouteEvent], None] = lambda _: None,
+                               reserve_for_later: Decimal = Decimal(0)) -> tuple[Reply, ModelUsage]:
         def record(event: RouteEvent) -> None:
             self.on_event(event)
             observe(event)
 
-        route = self.primary
+        dedicated = self.final_review if schema is ClaimReviews else None
+        route = dedicated or self.primary
         kind: Literal["attempt", "retry", "fallback", "repair"] = "attempt"
         initial_task = task
         for count in range(1, 4):
@@ -71,7 +76,7 @@ class ModelRouter:
                     cost = route.estimate(task, output_tokens)
                     if cost is None:
                         raise ProviderFailure(FailureCode.BUDGET, operation="model", provider=route.provider)
-                    attempt = budget.reserve(cost, provider=route.provider)
+                    attempt = budget.reserve(cost, provider=route.provider, keep=reserve_for_later)
                 except Exception:
                     self.breaker.release(route.provider)
                     raise
@@ -122,7 +127,7 @@ class ModelRouter:
                 else:
                     self.breaker.release(route.provider)
 
-            if not self.allow_recovery or route is self.backup or count == 3:
+            if dedicated is not None or not self.allow_recovery or route is self.backup or count == 3:
                 raise failure
             if failure.code == FailureCode.INVALID_REPLY and kind == "attempt":
                 task = repair_task(initial_task)
