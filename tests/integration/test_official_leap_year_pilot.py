@@ -10,6 +10,7 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.output_parsers.openai_tools import PydanticToolsParser
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, SecretStr, ValidationError
 
 from agent_research.agent.nodes.quality import ClaimReviews, EvidenceReview, FollowUp
@@ -177,9 +178,35 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                                 review["citations"] = [{"evidence_id": "00000000-0000-0000-0000-000000000001",
                                                         "sentence": 1}]
                     if wire_review:
-                        final_adapter = create_openai_provider(model_id=self.model_id, api_key=SecretStr("fixture"),
-                            model_factory=lambda **_: FinalReviewReply({"reviews": [*reviews, {"index": "9"}]}))
-                        result = final_adapter.generate_structured(task, schema)
+                        review_reply = {"reviews": [*reviews, {"index": "9"}]}
+                        if strong_review:
+                            def send(request: httpx.Request) -> httpx.Response:
+                                body = json.loads(request.content)
+                                assert body["model"] == FINAL_REVIEW_MODEL and body["reasoning_effort"] == "none"
+                                assert body["max_completion_tokens"] == 1200
+                                assert request.headers["cf-aig-max-attempts"] == "1"
+                                return httpx.Response(200, json={
+                                    "id": "local-review", "object": "chat.completion", "created": 1,
+                                    "model": "gpt-5.4-mini-2026-03-17",
+                                    "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                                        "role": "assistant", "content": None, "tool_calls": [{
+                                            "id": "one", "type": "function", "function": {
+                                                "name": "ClaimReviews", "arguments": json.dumps(review_reply),
+                                            },
+                                        }],
+                                    }}],
+                                })
+
+                            with httpx.Client(transport=httpx.MockTransport(send), trust_env=False) as transport:
+                                route = create_cloudflare_router(settings, model_factory=lambda **options: ChatOpenAI(
+                                    http_client=transport, **options,
+                                )).final_review
+                                assert route is not None
+                                result = route.client.generate_structured(task, schema)
+                        else:
+                            final_adapter = create_openai_provider(model_id=self.model_id, api_key=SecretStr("fixture"),
+                                model_factory=lambda **_: FinalReviewReply(review_reply))
+                            result = final_adapter.generate_structured(task, schema)
                         assert [row["index"] for row in payload["claims"]] == [0, 1]
                         return result
                 elif draft_fails:

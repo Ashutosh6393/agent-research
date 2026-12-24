@@ -11,6 +11,13 @@ from agent_research.reliability.errors import FailureCode, ProviderFailure, Repl
 from agent_research.research.schemas import ModelUsage
 
 logger = logging.getLogger(__name__)
+REQUEST_REJECTION_REASONS: dict[str, ReplyFailureReason] = {
+    "model_not_found": "model_not_found",
+    "invalid_model": "model_not_found",
+    "unsupported_parameter": "unsupported_parameter",
+    "unsupported_value": "unsupported_value",
+    "invalid_json_schema": "invalid_json_schema",
+}
 
 
 class StructuredClient(Protocol):
@@ -99,6 +106,7 @@ def create_openai_provider(*, model_id: str, api_key: SecretStr, model_factory: 
 
 def _status_failure(error: APIStatusError, provider: str) -> ProviderFailure:
     status = error.status_code
+    reason: ReplyFailureReason | None = None
     if error.code in {"content_policy_violation", "safety_violations"}:
         code = FailureCode.REFUSAL
     elif status in {401, 403}:
@@ -111,10 +119,11 @@ def _status_failure(error: APIStatusError, provider: str) -> ProviderFailure:
         code = FailureCode.TEMPORARY
     elif 400 <= status < 500:
         code = FailureCode.INVALID_REQUEST
+        reason = REQUEST_REJECTION_REASONS.get(error.code or "", "unclassified_request_rejection")
     else:
         code = FailureCode.UNKNOWN
     try:
         retry_after = float(error.response.headers["retry-after"])
     except (KeyError, ValueError):
         retry_after = None
-    return ProviderFailure(code, operation="model", provider=provider, retry_after=retry_after)
+    return ProviderFailure(code, operation="model", provider=provider, retry_after=retry_after, reason=reason)

@@ -2,7 +2,10 @@ from enum import StrEnum
 from typing import Literal
 
 Operation = Literal["model", "search", "page"]
-ReplyFailureReason = Literal["output_length", "structured_parse", "schema_validation"]
+ReplyFailureReason = Literal[
+    "output_length", "structured_parse", "schema_validation", "model_not_found", "unsupported_parameter",
+    "unsupported_value", "invalid_json_schema", "unclassified_request_rejection",
+]
 
 
 class FailureCode(StrEnum):

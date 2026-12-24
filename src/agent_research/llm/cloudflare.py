@@ -17,7 +17,8 @@ from .router import ModelRoute, ModelRouter
 ACCOUNT_ID = re.compile(r"[0-9a-fA-F]{32}")
 GATEWAY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
-FINAL_REVIEW_MODEL = "openai/gpt-5.4-mini-2026-03-17"
+FINAL_REVIEW_MODEL = "openai/gpt-5.4-mini"
+LEGACY_FINAL_REVIEW_MODEL = "openai/gpt-5.4-mini-2026-03-17"
 FINAL_INPUT_LIMIT = 16_000
 FINAL_OUTPUT_LIMIT = 1_200
 # Uncached standard rates at both limits, rounded up for billing headroom.
@@ -73,7 +74,7 @@ def create_cloudflare_router(settings: Settings, *, model_factory: Callable[...,
 
     final = None
     if (review_model := settings.cloudflare_final_review_model) is not None:
-        if review_model != FINAL_REVIEW_MODEL:
+        if review_model not in {FINAL_REVIEW_MODEL, LEGACY_FINAL_REVIEW_MODEL}:
             raise ValueError("Select the approved Cloudflare final review model")
         review_cost = settings.cloudflare_final_review_max_call_usd
         if review_cost is None or review_cost < FINAL_MIN_RESERVATION:
@@ -90,9 +91,12 @@ def create_cloudflare_router(settings: Settings, *, model_factory: Callable[...,
                 return None
             return review_cost
 
-        reviewer = ConfiguredOpenAIProvider(review_model, token, create_model, review_estimate, base_url=base_url,
+        def create_reviewer(**options: Any) -> Any:
+            return create_model(reasoning_effort="none", **options)
+
+        reviewer = ConfiguredOpenAIProvider(FINAL_REVIEW_MODEL, token, create_reviewer, review_estimate, base_url=base_url,
                                             use_completion_limit=True)
-        final = ModelRoute("openai", reviewer, review_estimate, model_id=review_model)
+        final = ModelRoute("openai", reviewer, review_estimate, model_id=FINAL_REVIEW_MODEL)
     elif settings.cloudflare_final_review_max_call_usd is not None:
         raise ValueError("Select a final review model before setting its maximum cost")
 

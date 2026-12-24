@@ -2,9 +2,11 @@ import json
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from agent_research.config import Settings
 from agent_research.reliability.budget import RunBudget
+from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ResearchPlan
 
 
@@ -56,3 +58,61 @@ def test_cloudflare_chat_requests_fall_back_to_xai_without_gateway_retries():
     assert attempted == ["openai/fixture", "xai/fixture"]
     assert usage.provider == "xai" and usage.model == "xai/fixture"
     assert usage.input_tokens == 10 and budget.reserved == Decimal("0.07")
+
+
+@pytest.mark.parametrize("reject_review", [False, True])
+def test_final_review_uses_gateway_catalog_and_records_safe_rejection(reject_review):
+    from langchain_openai import ChatOpenAI
+
+    from agent_research.agent.nodes.quality import ClaimReviews
+    from agent_research.llm.cloudflare import create_cloudflare_router
+
+    calls = []
+    catalog_id = "openai/gpt-5.4-mini"
+
+    def reply(request):
+        payload = json.loads(request.content)
+        calls.append(payload)
+        if payload["model"] != catalog_id:
+            return httpx.Response(400, json={"error": {"code": "model_not_found", "param": "model",
+                                                       "message": "private error with request details"}})
+        if reject_review:
+            return httpx.Response(400, json={"error": {"code": "unsupported_parameter", "param": "tool_choice",
+                                                       "message": "private error with request details"}})
+        return httpx.Response(200, json={
+            "id": "local-review", "object": "chat.completion", "created": 1, "model": "gpt-5.4-mini-2026-03-17",
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": None,
+                         "tool_calls": [{"id": "local-call", "type": "function", "function": {
+                             "name": "ClaimReviews", "arguments": '{"reviews": []}',
+                         }}]}}],
+            "usage": {"prompt_tokens": 15, "completion_tokens": 5, "total_tokens": 20},
+        })
+
+    settings = Settings.model_validate({
+        "cloudflare_api_token": "local-fixture", "cloudflare_account_id": "a" * 32,
+        "cloudflare_gateway_id": "research-test", "cloudflare_openai_model": "openai/gpt-4o-mini",
+        "cloudflare_xai_model": "xai/grok", "cloudflare_openai_max_call_usd": "0.05",
+        "cloudflare_xai_max_call_usd": "0.05", "cloudflare_final_review_model": "openai/gpt-5.4-mini-2026-03-17",
+        "cloudflare_final_review_max_call_usd": "0.05",
+    })
+    events = []
+    with httpx.Client(transport=httpx.MockTransport(reply), trust_env=False) as client:
+        router = create_cloudflare_router(settings, model_factory=lambda **options: ChatOpenAI(http_client=client, **options))
+        router.allow_recovery = False
+        budget = RunBudget(Decimal("0.30"))
+        params = {"deadline": router.retry.clock() + 10, "budget": budget, "observe": events.append}
+        if reject_review:
+            with pytest.raises(ProviderFailure, match="^invalid_provider_request$") as error:
+                router.route("Check the citations", ClaimReviews, **params)
+            assert error.value.code == FailureCode.INVALID_REQUEST
+            assert events[-1].reason == "unsupported_parameter"
+            assert "private" not in str(error.value)
+        else:
+            result, usage = router.route("Check the citations", ClaimReviews, **params)
+            assert result.reviews == [] and usage.model == catalog_id
+    payload, = calls
+    assert payload["model"] == catalog_id
+    assert payload["reasoning_effort"] == "none"
+    assert payload["max_completion_tokens"] == 1200
+    assert payload["tools"][0]["function"]["name"] == "ClaimReviews"
+    assert budget.reserved == Decimal("0.05")

@@ -14,7 +14,7 @@ from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.research.schemas import ResearchPlan
 
 BASE = "openai/gpt-4o-mini"
-FINAL = "openai/gpt-5.4-mini-2026-03-17"
+FINAL = "openai/gpt-5.4-mini"
 PLAN = {"objective": "Check the year", "sub_questions": [{"id": "year", "question": "Which year?"}],
         "search_queries": [{"subquestion_id": "year", "query": "official year example"}]}
 SHORT_TASK = '{"instruction":"Review the sources","claims":[]}'
