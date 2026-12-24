@@ -379,15 +379,24 @@ class QualitySteps:
             disputed.intersection(known[key].associated_subquestion_ids) for key in claim.evidence_ids
         )]
         calendar_claims: list[ResearchClaim] = []
-        if (not accepted and not disputed and reviews and "claim_review_invalid_choice" in issues
-                and all(review.verdict == "supported" for review in reviews)):
+        query = self.calls.request.query
+        requested_years = named_years(query)
+        dated = [claim for claim in accepted if requested_years & named_years(claim.statement)]
+        normalize_calendar = bool(dated and not state.get("draft_from_excerpt")
+                                  and all(review.verdict != "contradicted" for review in reviews))
+        recover_calendar = (not accepted and bool(reviews) and "claim_review_invalid_choice" in issues
+                            and all(review.verdict == "supported" for review in reviews))
+        if requested_years and not disputed and (normalize_calendar or recover_calendar):
+            eligible = {str(key) for claim in dated for key in claim.evidence_ids}
+            rows = [row for row in state["evidence"] if recover_calendar or str(row["evidence_id"]) in eligible]
             calendar_claims = recover_calendar_claims(
-                self.calls.request.query, questions,
-                (Evidence.model_validate(row) for row in safe_evidence(state["evidence"],
-                                                                       execution_id=state["execution_id"])),
+                query, questions,
+                (Evidence.model_validate(row) for row in safe_evidence(rows, execution_id=state["execution_id"])),
                 {source.source_id: str(source.canonical_url) for source in self.retrieval.source_by_content.values()},
+                explain=normalize_calendar,
             )
-            accepted.extend(calendar_claims)
+            if calendar_claims:
+                accepted = [claim for claim in accepted if claim not in dated] + calendar_claims
         report, notes = verify_draft(self.calls.request.query, questions, evidence, ReportDraft(findings=accepted))
         coverage = {row.subquestion_id: row for row in map(Coverage.model_validate, state.get("coverage", []))}
         if calendar_claims:
@@ -412,8 +421,10 @@ class QualitySteps:
         if recovering and questions and questions.keys() <= covered:
             issues = [issue for issue in issues if issue != "evidence_review_unavailable"]
         report.methodology = f"Searched in {self.retrieval.rounds} round(s) and reviewed claim support."
-        if calendar_claims:
+        if calendar_claims and recover_calendar:
             report.methodology += " Checked the requested year outcomes against an official calendar example."
+        elif calendar_claims:
+            report.methodology += " Published the requested Gregorian year facts from checked official examples."
         if state.get("draft_from_excerpt"):
             report.methodology += " Used a saved source passage as the draft for final verification."
         report.disagreements = list(self.previous.values())

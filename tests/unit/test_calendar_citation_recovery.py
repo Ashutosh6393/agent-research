@@ -22,12 +22,12 @@ CALENDAR = "https://aa.usno.navy.mil/faq/calendars"
 EXAMPLE = "For example, the years 1700, 1800, and 1900 are not leap years, but the year 2000 is."
 
 
-@pytest.mark.parametrize("scenario", ["saved", "wrong", "clipped", "unapproved", "contradicted"])
+@pytest.mark.parametrize("scenario", ["saved", "prose", "wrong", "clipped", "unapproved", "contradicted"])
 def test_calendar_facts_survive_invalid_citation_choice_without_a_second_call(scenario, tmp_path):
     text = EXAMPLE
     source_url = CALENDAR
     verdict = "supported"
-    if scenario == "saved" and (archive := os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT")):
+    if scenario in {"saved", "prose"} and (archive := os.environ.get("AGENT_RESEARCH_SAVED_LEAP_REPORT")):
         candidate = json.loads(Path(archive).read_text(encoding="utf-8"))["candidate"]
         source_id = next(s["source_id"] for s in candidate["sources"] if s["canonical_url"] == CALENDAR)
         text = next(e["content"] for e in candidate["evidence"] if e["source_id"] == source_id
@@ -49,12 +49,18 @@ def test_calendar_facts_survive_invalid_citation_choice_without_a_second_call(sc
 
     def reply(task, schema, *, provider):
         calls_made.append(schema)
+        if scenario == "prose":
+            return schema.model_validate({"reviews": [{"index": 0, "verdict": "supported", "citations": [
+                {"evidence_id": str(item.evidence_id), "quote": EXAMPLE},
+            ]}]})
         return schema.model_validate({"reviews": [{"index": 0, "verdict": verdict, "citation_choices": [999]}]})
 
     model = cast(StructuredModelProvider, object())
     calls = cast(Calls, SimpleNamespace(model=model, request=ResearchRequest(query=case.question), reply=reply))
     retrieval = cast(Retrieval, SimpleNamespace(review_sources=True, rounds=2, source_by_content={"page": source}))
-    draft = ReportDraft(findings=[ResearchClaim(statement="2000 was a leap year.", confidence=0.9,
+    statement = ("As for 2000, the calendar included an extra day that February."
+                 if scenario == "prose" else "2000 was a leap year.")
+    draft = ReportDraft(findings=[ResearchClaim(statement=statement, confidence=0.9,
                                                 evidence_ids=[item.evidence_id])])
     state: ResearchState = {
         "format_version": 2, "job_id": str(uuid4()), "execution_id": str(uuid4()), "request": {}, "issues": [],
@@ -67,10 +73,13 @@ def test_calendar_facts_survive_invalid_citation_choice_without_a_second_call(sc
     assert calls_made == [ClaimReviews]
     report = ResearchReport.model_validate(result["report"])
     scores = evaluate_report(case, report, [item], [source])
-    if scenario == "saved":
+    if scenario in {"saved", "prose"}:
         assert (scores["research_completeness"].passed_items, scores["research_completeness"].checked_items) == (2, 2)
         assert report.key_findings and all(f.evidence_ids == [item.evidence_id] for f in report.key_findings)
         assert report.sources == [item.source_id]
+        if scenario == "prose":
+            assert len(report.key_findings) == 2
+            assert all(f.statement != statement for f in report.key_findings)
         (tmp_path / "calendar-recovery.json").write_text(json.dumps({
             "result": result, "citation_url": str(source.canonical_url), "ceiling_usd": "0.38", "paid_calls": 0,
             "scores": {k: v.model_dump(mode="json") for k, v in scores.items()},

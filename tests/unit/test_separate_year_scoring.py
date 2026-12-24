@@ -137,6 +137,11 @@ def test_v4_checks_the_complete_calendar_rule_and_its_citation(statement, score)
 
 
 @pytest.mark.parametrize(("statement", "score"), [
+    ("The year 1900 was not a leap year because, although it was divisible by 4, it was also divisible by 100 "
+     "and not by 400. The year 2000 was a leap year because, although it was divisible by 100, it was also "
+     "divisible by 400.", 2),
+    ("The year 1900 was not a leap year because, although it was not divisible by 4, it was also divisible by "
+     "100 and not by 400. The year 2000 was a leap year because it was divisible by 400.", 0),
     ("The year 1900 was not a leap year because it is divisible by 100 but not by 400. "
      "In contrast, the year 2000 was a leap year as it meets the criterion of being divisible by 400.", 2),
     ("2000 was a leap year since it is evenly divisible by 400 and divisible by 100. "

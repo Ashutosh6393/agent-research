@@ -19,7 +19,7 @@ CENTURY_EXAMPLE = re.compile(
 
 
 def recover_calendar_claims(query: str, questions: Mapping[str, str], evidence: Iterable[Evidence],
-                            source_urls: Mapping[UUID, str]) -> list[ResearchClaim]:
+                            source_urls: Mapping[UUID, str], *, explain: bool = False) -> list[ResearchClaim]:
     years = named_years(query)
     if not years or not re.search(r"\bgregorian\b", query, re.IGNORECASE) or not re.search(
         r"\bleap years?\b", query, re.IGNORECASE,
@@ -27,7 +27,7 @@ def recover_calendar_claims(query: str, questions: Mapping[str, str], evidence: 
         return []
 
     question_years = {key: named_years(question) for key, question in questions.items()}
-    grounded: dict[str, tuple[bool, UUID]] = {}
+    grounded: dict[str, tuple[bool, UUID, bool]] = {}
     for item in evidence:
         if source_urls.get(item.source_id) not in OBSERVATORY_CALENDAR_PAGES:
             continue
@@ -43,10 +43,15 @@ def recover_calendar_claims(query: str, questions: Mapping[str, str], evidence: 
                 is_leap = value % 4 == 0 and (value % 100 != 0 or value % 400 == 0)
                 if (year in leap) != is_leap or (year in common) == is_leap:
                     return []
-                grounded.setdefault(year, (is_leap, item.evidence_id))
+                century_reason = explain and value % 100 == 0 and "divisible by 400" in item.content.casefold()
+                grounded.setdefault(year, (is_leap, item.evidence_id, century_reason))
 
     if not years <= grounded.keys():
         return []
-    return [ResearchClaim(statement=f"{year} was {'a' if is_leap else 'not a'} leap year.",
-                          evidence_ids=[key], confidence=0.9)
-            for year, (is_leap, key) in sorted(grounded.items())]
+    claims = []
+    for year, (is_leap, key, with_reason) in sorted(grounded.items()):
+        status = "a" if is_leap else "not a"
+        reason = "" if not with_reason else f" because it is {'not ' if not is_leap else ''}divisible by 400"
+        claims.append(ResearchClaim(statement=f"{year} was {status} leap year{reason}.",
+                                    evidence_ids=[key], confidence=0.9))
+    return claims

@@ -39,19 +39,23 @@ YEAR_STATUS = re.compile(
     r"(?:(?P<leap>(?:is|was) a leap year|(?:had|has|included|includes) a leap day)"
     r"|(?P<common>(?:is|was) (?:not a leap year|a common year)|(?:isn't|wasn't) a leap year"
     r"|(?:had|has|included|includes) no leap day|(?:did not|didn't) (?:have|include) a leap day))"
-    r"(?: (?:because|since|as) (?P<reason>.+))?"
+    r"(?: (?:because|since|as),? (?P<reason>.+))?"
 )
 DIVISIBILITY = re.compile(
     r"(?:(?:it|the year) (?:is |was |meets the criteria as |meets the (?:criterion|requirement) of being ))?"
     r"(?P<century>a (?:century|centurial) year )?(?:that (?:is|was) )?"
-    r"(?P<negated>not )?(?:evenly |exactly )?divisible by (?P<divisor>4|100|400)"
+    r"(?:also )?(?P<negated>not )?(?:evenly |exactly )?divisible by (?P<divisor>4|100|400)"
 )
 ELIDED_DIVISIBILITY = re.compile(r"(?P<negated>not )?by (?P<divisor>4|100|400)")
+CONCESSION = re.compile(r"although ([^,]+), (.+)")
 
 
 def _valid_divisibility_reason(year: int, is_leap: bool, reason: str) -> bool:
     deciding_divisor = 400 if year % 100 == 0 else 4
     checks: dict[int, bool] = {}
+    if concession := CONCESSION.fullmatch(reason):
+        # Both sides of a concession assert a fact, so check both.
+        reason = " and ".join(concession.groups())
     for index, part in enumerate(re.split(r",? (?:and|but) ", reason)):
         match = DIVISIBILITY.fullmatch(part)
         if match is not None and match["century"] is not None and deciding_divisor != 400:

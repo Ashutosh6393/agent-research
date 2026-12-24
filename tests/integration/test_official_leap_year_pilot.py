@@ -36,6 +36,7 @@ from test_pipeline_run import owned_store as owned_store  # type: ignore[missing
     pytest.param(False, False, True, True, True, "choices", id="claim-citation-choices"),
     pytest.param(False, False, True, True, True, "calendar", id="calendar-citation-recovery"),
     pytest.param(False, False, True, True, True, "strong-review", id="dedicated-final-review"),
+    pytest.param(False, False, True, True, True, "normalized-prose", id="stable-calendar-facts"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
@@ -50,7 +51,8 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     if use_numbered:
         dataset_name = "creator-topics-v4.json"
     calendar_case = wire_review == "calendar"
-    strong_review = wire_review == "strong-review"
+    normalize_prose = wire_review == "normalized-prose"
+    strong_review = wire_review in {"strong-review", "normalized-prose"}
     primary_model_id = "openai/gpt-4o-mini" if strong_review else "calendar"
     use_calendar = calendar_case or strong_review
     official_url = "https://aa.usno.navy.mil/faq/calendars" if use_calendar else OFFICIAL_URL
@@ -167,7 +169,7 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                         ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
                     ]
                     reply = {"reviews": reviews}
-                    if wire_review in {"choices", "strong-review"}:
+                    if wire_review == "choices" or strong_review:
                         for (year, finding), review in zip(zip(FACTS, payload["claims"], strict=True), reviews,
                                                           strict=True):
                             if "citation_options" in finding:
@@ -237,8 +239,10 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                             if year in row["associated_subquestion_ids"] and year in row["content"]
                         ]} for year in FACTS
                     ]
+                wording = {"1900": "February ended without an extra day in 1900.",
+                           "2000": "The calendar included an extra February day in 2000."} if normalize_prose else FACTS
                 reply = {"findings": [
-                    {"statement": FACTS[row["subquestion_id"]], "evidence_ids": [*row["evidence_ids"][:1], extra],
+                    {"statement": wording[row["subquestion_id"]], "evidence_ids": [*row["evidence_ids"][:1], extra],
                      "confidence": 0.9} for row in coverage if row["status"] == "covered"
                     and (not calendar_case or row["subquestion_id"] == "2000")
                 ]}
@@ -289,6 +293,9 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         assert result["scores"]["research_completeness"]["passed_items"] == 2
         assert "synthesis_unavailable" not in result["issues"]
         assert calls.count(ReportDraft) == 1 and calls.count(ClaimReviews) == 1
+    elif normalize_prose:
+        assert {row["statement"] for row in findings} in (set(FACTS.values()),
+                                                         {"1900 was not a leap year.", "2000 was a leap year."})
     else:
         assert {row["statement"] for row in findings} == set(FACTS.values())
     assert all({sources[evidence[key]] for key in row["evidence_ids"]} == {official_url} for row in findings)
@@ -329,3 +336,5 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
         assert dispatched == [(schema, primary_model_id) for schema in calls[:-1]] + [(ClaimReviews, FINAL_REVIEW_MODEL)]
         assert "official calendar example" not in candidate["report"]["methodology"]
         assert result["scores"]["citation_support"]["passed_items"] == 2
+    if normalize_prose:
+        assert "Published the requested Gregorian year facts" in candidate["report"]["methodology"]
