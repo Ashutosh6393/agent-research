@@ -130,7 +130,7 @@ class Run:
 
     def view(self):
         app = create_app(settings=Settings(_env_file=None), research_store=self.store,  # type: ignore[unexpected-keyword]
-                         authenticate={"owner": self.owner}.get)
+                         authenticate={"owner": self.owner}.get, documents=self.documents)
         with TestClient(app) as api:
             reply = api.get(f"/api/v1/research/{self.job}/report", headers={"Authorization": "Bearer owner"})
         assert reply.status_code == 200

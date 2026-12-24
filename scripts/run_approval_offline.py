@@ -1,4 +1,7 @@
-"""Pause a report for approval, change it once, approve it, and send it to a local outbox. No outside calls."""
+"""Pause a report for approval, then edit and send it, or lose access before the send. No outside calls."""
+
+import argparse
+import json
 
 from uuid import UUID
 
@@ -6,11 +9,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from agent_research.agent.nodes.reporting import ReportDraft
+from agent_research.research.schemas.documents import InternalDocument
 from agent_research.tools.delivery import LocalOutbox
+from agent_research.tools.documents import LocalDocuments
 from agent_research.workers.delivery import DeliveryWorker
 from agent_research.workers.postgres import PostgresResearchWorker
 from scripts.record_workflow_baseline import HEADERS, local_app, temporary_store
-from scripts.run_actions_offline import FixedActionModel, FixedPage, FixedSearch
+from scripts.run_actions_offline import DOCUMENTS, FixedActionModel, FixedPage, FixedSearch
 from scripts.run_recovery_offline import local_url
 
 OWNER = UUID("00000000-0000-4000-8000-000000000001")
@@ -27,12 +32,40 @@ class EditingModel(FixedActionModel):
         return data, usage
 
 
-def main() -> None:
+def allowed(_owner: UUID, recipient: str) -> bool:
+    return recipient == READER
+
+
+def lose_access() -> None:
+    """Approve a report that used an internal document, then take the document away before the send."""
+    model, outbox = FixedActionModel("compare"), LocalOutbox()
+    rows = json.loads(DOCUMENTS.read_text(encoding="utf-8"))
+    documents = LocalDocuments(InternalDocument.model_validate(row) for row in rows)
+    with temporary_store(local_url()) as (store, _):
+        with store.sessions.begin() as session:
+            session.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": OWNER})
+        app = local_app(store, OWNER)
+        app.state.recipient_allowed, app.state.documents = allowed, documents
+        with TestClient(app) as api:
+            reply = api.post("/api/v1/research", headers={**HEADERS, "Idempotency-Key": "revoked"},
+                             json={"query": "What will the Basic plan cost our team?", "deliver_to": READER})
+            reply.raise_for_status()
+            path = f"/api/v1/research/{reply.json()['job_id']}"
+            PostgresResearchWorker(store, model=model, quality_review=model, search=FixedSearch(),
+                                   extractor=FixedPage(), documents=documents, research_actions=True).run_once()
+            review = {"draft_version": 1, "decision": "approve"}
+            print(f"Approved: {api.post(f'{path}/review', headers=HEADERS, json=review).json()['status']}")
+            app.state.documents = LocalDocuments([])
+            DeliveryWorker(store, sender=outbox, recipient_allowed=allowed, documents=app.state.documents).run_once()
+            print("Access removed before the send")
+            print(f"Delivery: {api.get(path, headers=HEADERS).json()['delivery']['status']}, "
+                  f"messages sent: {len(outbox.sent)}")
+            denied = api.get(f"{path}/report", headers=HEADERS)
+            print(f"Reading the report: {denied.status_code} {denied.json()['error']['code']}")
+
+
+def edit_and_send() -> None:
     model, outbox = EditingModel("compare"), LocalOutbox()
-
-    def allowed(_owner: UUID, recipient: str) -> bool:
-        return recipient == READER
-
     with temporary_store(local_url()) as (store, _):
         with store.sessions.begin() as session:
             session.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": OWNER})
@@ -71,6 +104,12 @@ def main() -> None:
             show("Approved")
             delivery.run_once()
             print(f"Checked again, messages sent: {len(outbox.sent)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", choices=["edit", "revoked"], default="edit")
+    {"edit": edit_and_send, "revoked": lose_access}[parser.parse_args().case]()
 
 
 if __name__ == "__main__":

@@ -38,6 +38,7 @@ class Desk:
             settings=Settings(_env_file=None), research_store=self.store,  # type: ignore[unexpected-keyword]
             authenticate={"owner": self.owner, "stranger": uuid4()}.get, submission_limit=LocalSubmissionLimit())
         self.app.state.recipient_allowed = self.allowed
+        self.documents = self.app.state.documents = documents_for(self.owner)
         self.api = TestClient(self.app)
         self.job = None
 
@@ -53,7 +54,7 @@ class Desk:
 
     def work(self):
         return PostgresResearchWorker(self.store, search=self.search, extractor=self.pages, model=self.model,
-                                      quality_review=self.model, documents=documents_for(self.owner),
+                                      quality_review=self.model, documents=self.documents,
                                       research_actions=self.actions).run_once()
 
     def get(self, path="", *, token="owner"):
@@ -72,7 +73,8 @@ class Desk:
     def deliver(self, sender, **options):
         from agent_research.workers.delivery import DeliveryWorker
 
-        return DeliveryWorker(self.store, sender=sender, recipient_allowed=self.allowed, **options).run_once()
+        return DeliveryWorker(self.store, sender=sender, recipient_allowed=self.allowed,
+                              **{"documents": self.documents} | options).run_once()
 
     def sql(self, statement):
         with self.engine.begin() as connection:

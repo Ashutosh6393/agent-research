@@ -98,7 +98,8 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Waiting is not working.** `resume_seconds` holds the working time left during a pause. Decisions lock the run row, so the first one wins.
 - **Limits only go down.** The caps are 3 rounds, 15 searches, 30 pages, 180 seconds, and $0.50. Settings can lower them.
 - **Spend before a job exists still counts.** A routing call is saved with the job as a `question:model:N` attempt, and the worker starts with that amount held.
-- **Internal documents are test-only.** The production worker passes no document reader. Access is not rechecked when a report is read, so keep it that way until architecture-update Phase 6 lands.
+- **Internal documents are test-only.** The production worker and API pass no document reader. A real source needs its own approval.
+- **Check access again.** `guardrails/access.py` covers every document a job read, before each step, report, draft, approval, edit, and send. It refuses when no reader is set. Pass `documents` to `create_app` and `DeliveryWorker` too, not only to the research worker.
 - **IDs must survive a retry.** A step can run again after its rows were saved. Build evidence IDs from the source and position, never at random.
 - **Ownership.** Store and repository calls take `owner_id`. A job the caller does not own returns 404.
 - **Page text is data.** Pass evidence to a model through `safe_evidence`. Keep prompts, replies, page text, and keys out of logs and traces.

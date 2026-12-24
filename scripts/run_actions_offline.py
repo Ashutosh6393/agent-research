@@ -102,7 +102,9 @@ def main() -> None:
             session.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": OWNER})
         worker = PostgresResearchWorker(store, model=model, quality_review=model, search=FixedSearch(),
                                         extractor=FixedPage(), documents=documents, research_actions=True)
-        with TestClient(local_app(store, OWNER)) as api:
+        app = local_app(store, OWNER)
+        app.state.documents = documents
+        with TestClient(app) as api:
             reply = api.post("/api/v1/research", headers={**HEADERS, "Idempotency-Key": f"actions-{case}"},
                              json={"query": "What will the Basic plan cost our team each month?"})
             reply.raise_for_status()

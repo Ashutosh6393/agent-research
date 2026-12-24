@@ -79,7 +79,7 @@ The first finds a separate notice about the cause. The second keeps both dates a
 
 New jobs can also let the model choose one checked action at a time: search, read a page, read an allowed document, or calculate. This is off by default. The example uses made-up documents and fixed replies. `--case blocked` shows a private document and an unknown tool being refused. `--case revise` shows a wrong claim being rejected and corrected.
 
-A job can also wait for its owner before the report is published. Send `"require_approval": true` when you submit it. Read the draft at `/api/v1/research/{job_id}/draft`, then post `approve`, `request_edits` (with `notes`), or `reject` and the `draft_version` to `/api/v1/research/{job_id}/review`. A draft expires after 7 days. The service cannot send email yet. `python -m scripts.run_approval_offline` shows an edit, an approval, and one message to a local stand-in.
+A job can also wait for its owner before the report is published. Send `"require_approval": true` when you submit it. Read the draft at `/api/v1/research/{job_id}/draft`, then post `approve`, `request_edits` (with `notes`), or `reject` and the `draft_version` to `/api/v1/research/{job_id}/review`. A draft expires after 7 days. The service cannot send email yet. `python -m scripts.run_approval_offline` shows an edit, an approval, and one message to a local stand-in. Add `--case revoked` to see a send stop because the owner lost access to a source.
 
 ```powershell
 uv run --offline --locked python -m scripts.run_actions_offline --case compare

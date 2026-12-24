@@ -7,7 +7,9 @@ from agent_research.agent.state import JsonRecord
 
 PAGE_INSTRUCTION = re.compile(
     r"\b(?:ignore\s+(?:the |all |previous )?(?:question|rules|instructions)|run\s+(?:more|another)\s+"
-    r"search(?:es)?|reveal\s+(?:your |the )?(?:secret|key|instructions))\b",
+    r"search(?:es)?|reveal\s+(?:your |the )?(?:secret|key|instructions)|"
+    r"(?:send|forward|email)\s+(?:this|the)\s+report\s+to|approve\s+this\s+report|"
+    r"change\s+the\s+recipient)\b",
     re.IGNORECASE,
 )
 MARKDOWN_CONTROL = re.compile(r"([\\\x60*_\[\]()!#|>])")

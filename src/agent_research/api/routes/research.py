@@ -7,11 +7,12 @@ from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime
 
 from agent_research.api.errors import error_response
+from agent_research.guardrails.access import documents_allowed
 from agent_research.guardrails.rate_limit import SubmissionLimit
 from agent_research.observability.runtime import observer
 from agent_research.reliability.journal import ExecutionJournal, PriorAttempt, ReviewConflict, SubmissionConflict
 from agent_research.research.repositories import JobNotFound
-from agent_research.research.schemas import ResearchReport, ResearchRequest
+from agent_research.research.schemas import ResearchReport, ResearchRequest, Source
 from agent_research.research.schemas.approval import ResearchSubmission, ReviewRequest
 from agent_research.research.services.store import ResearchStore
 from agent_research.tools.delivery import RecipientRule
@@ -145,13 +146,20 @@ def status(job_id: UUID, owner: Owner, store: Store):
             "error": {"code": error} if error else None, **extra}
 
 
-def _report_links(store: ResearchStore, owner: UUID, job_id: UUID, data: ResearchReport) -> dict:
+def _access_error(request: Request, owner: UUID, sources: list[Source]) -> JSONResponse | None:
+    if documents_allowed(request.app.state.documents, owner, sources):
+        return None
+    return error_response(request, 403, "source_access_denied",
+                          "Access to a source used by this report could not be confirmed.")
+
+
+def _report_links(store: ResearchStore, owner: UUID, job_id: UUID, data: ResearchReport, sources: list[Source]) -> dict:
     used_sources = set(data.sources)
     cited = {key for finding in data.key_findings for key in finding.evidence_ids}
     cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
     return {
         "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
-                    for item in store.list_sources(owner, job_id)
+                    for item in sources
                     if item.source_id in used_sources
                     and (item.details is not None or clean_url(str(item.canonical_url)) is not None)],
         "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
@@ -161,14 +169,17 @@ def _report_links(store: ResearchStore, owner: UUID, job_id: UUID, data: Researc
 
 @router.get("/research/jobs/{job_id}/report", include_in_schema=False)
 @router.get("/api/v1/research/{job_id}/report")
-def report(job_id: UUID, owner: Owner, store: Store):
+def report(request: Request, job_id: UUID, owner: Owner, store: Store):
     try:
         job = store.get_job(owner, job_id)
         reports = store.list_reports(owner, job_id)
         if not reports:
             raise HTTPException(status_code=404)
         current = reports[-1]
-        return {"report": current, **_report_links(store, owner, job_id, current.data),
+        sources = store.list_sources(owner, job_id)
+        if (denied := _access_error(request, owner, sources)) is not None:
+            return denied
+        return {"report": current, **_report_links(store, owner, job_id, current.data, sources),
                 "execution_metadata": job.execution}
     except JobNotFound:
         raise HTTPException(status_code=404) from None
@@ -176,19 +187,26 @@ def report(job_id: UUID, owner: Owner, store: Store):
 
 @router.get("/research/jobs/{job_id}/draft", include_in_schema=False)
 @router.get("/api/v1/research/{job_id}/draft")
-def draft(job_id: UUID, owner: Owner, store: Store):
+def draft(request: Request, job_id: UUID, owner: Owner, store: Store):
     latest = ExecutionJournal(store).latest_draft(owner, job_id)
     if latest is None:
         raise HTTPException(status_code=404)
+    sources = store.list_sources(owner, job_id)
+    if (denied := _access_error(request, owner, sources)) is not None:
+        return denied
     return {"draft_version": latest.version, "expires_at": latest.expires_at, "edits_applied": latest.edits_applied,
             "decision": latest.decision, "report": {"data": latest.report},
-            **_report_links(store, owner, job_id, latest.report)}
+            **_report_links(store, owner, job_id, latest.report, sources)}
 
 
 @router.post("/research/jobs/{job_id}/review", include_in_schema=False)
 @router.post("/api/v1/research/{job_id}/review")
 def review(request: Request, job_id: UUID, data: ReviewRequest, owner: Owner, store: Store):
     try:
+        # Rejecting shows nothing, so it needs no access.
+        if data.decision != "reject" and (
+                denied := _access_error(request, owner, store.list_sources(owner, job_id))) is not None:
+            return denied
         ExecutionJournal(store).decide(owner, job_id, data.draft_version, data.decision, data.notes)
         return _job_view(store.get_job(owner, job_id))
     except JobNotFound:

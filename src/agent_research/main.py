@@ -19,13 +19,14 @@ from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
 from agent_research.observability.export import configured_observer
 from agent_research.observability.runtime import Observer
 from agent_research.observability.metrics import register_research_metrics
+from agent_research.research.interfaces import DocumentReader
 from agent_research.research.services.store import ResearchStore
 
 
 def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[], bool] | None = None,
                research_store: ResearchStore | None = None, authenticate: Authenticate | None = None,
                submission_limit: SubmissionLimit | None = None, redis_eval: RedisEval | None = None,
-               observer: Observer | None = None) -> FastAPI:
+               observer: Observer | None = None, documents: DocumentReader | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings()
     recorder = observer if observer is not None else configured_observer(settings, service_name="agent-research-api")
     engine = create_database_engine(settings) if readiness_probe is None and settings.database_url is not None else None
@@ -54,6 +55,8 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
     app.state.question_router = None
     # Sending stays off until a deployment supplies a rule for who may receive reports.
     app.state.recipient_allowed = None
+    # Reports that used an internal document stay hidden unless this reader confirms access.
+    app.state.documents = documents
     if readiness_probe is not None:
         app.state.readiness_probe = readiness_probe
     elif engine is not None:

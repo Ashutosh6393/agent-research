@@ -9,6 +9,8 @@ from uuid import UUID
 from sqlalchemy import and_, func, or_, select
 
 from agent_research.db.models.recovery import DeliveryRow, RunRow
+from agent_research.guardrails.access import documents_allowed
+from agent_research.research.interfaces import DocumentReader
 from agent_research.research.schemas import ResearchReport, Source
 from agent_research.research.services.store import ResearchStore
 from agent_research.tools.delivery import DeliveryRefused, RecipientRule, ReportSender
@@ -39,8 +41,10 @@ def message_body(report: ResearchReport, sources: list[Source]) -> str:
 
 
 class DeliveryWorker:
-    def __init__(self, store: ResearchStore, *, sender: ReportSender, recipient_allowed: RecipientRule):
+    def __init__(self, store: ResearchStore, *, sender: ReportSender, recipient_allowed: RecipientRule,
+                 documents: DocumentReader | None = None):
         self.store, self.sender, self.recipient_allowed = store, sender, recipient_allowed
+        self.documents = documents
 
     def run_once(self) -> bool:
         claim = self._claim()
@@ -70,7 +74,10 @@ class DeliveryWorker:
             if not self.recipient_allowed(claim.owner_id, claim.recipient):
                 return "held", None
             report = self.store.read_report(claim.owner_id, claim.job_id, claim.report_version).data
-            body = message_body(report, self.store.list_sources(claim.owner_id, claim.job_id))
+            sources = self.store.list_sources(claim.owner_id, claim.job_id)
+            if not documents_allowed(self.documents, claim.owner_id, sources):
+                return "held", None
+            body = message_body(report, sources)
         except Exception:
             # Nothing was sent, so a person can decide what to do.
             return "held", None

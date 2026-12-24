@@ -21,6 +21,7 @@ from agent_research.agent.nodes.report_review import MAX_REVISIONS, ReportReview
 from agent_research.agent.nodes.retrieve import Retrieval
 from agent_research.agent.nodes.quality_steps import QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, SearchStrategy, WorkflowStop
+from agent_research.guardrails.access import documents_allowed
 from agent_research.guardrails.text import safe_evidence
 from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
@@ -441,6 +442,18 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                           retry=router.retry if router is not None and router.allow_recovery else None,
                           strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
+
+    def check_access() -> None:
+        if not documents_allowed(documents, owner_id, retrieval.source_by_content.values()):
+            raise WorkflowStop("source_access_denied")
+
+    def guarded(step: Callable[[ResearchState], dict]) -> Callable[[ResearchState], dict]:
+        def run(current: ResearchState) -> dict:
+            # Access can be taken away between steps, before saved text goes back to a model.
+            check_access()
+            return step(current)
+        return run
+
     state: ResearchState = {
         "format_version": ACTION_WORKFLOW if use_actions else SEARCH_WORKFLOW,
         "job_id": str(job_id), "execution_id": str(start.execution_id),
@@ -478,6 +491,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         if earlier is not None:
             # Each edit adds one draft and one check, with the usual revisions. The budget still applies.
             calls.max_calls += earlier.version * 2 * (1 + MAX_REVISIONS)
+        steps = {name: guarded(step) for name, step in steps.items()}
         if managed:
             def restore(runtime: dict) -> None:
                 calls.restore(runtime["calls"])
@@ -520,6 +534,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             graph = build_graph(steps, clock)
             result = graph.invoke(state, {"recursion_limit": MAX_STEPS})
         time_left()
+        check_access()
         issues = list(dict.fromkeys(result["issues"]))
         outcome: RunOutcome = "partial" if issues else "completed"
         if "all_searches_failed" in issues:

@@ -1,4 +1,4 @@
-"""Local test documents. Phase 6 adds the access rules needed for real document sources."""
+"""Local test documents. A real document source needs its own approval."""
 
 from collections.abc import Iterable
 from uuid import UUID
