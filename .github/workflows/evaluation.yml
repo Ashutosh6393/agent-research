@@ -6,6 +6,7 @@ on:
       - "src/agent_research/**"
       - "migrations/**"
       - "scripts/run_evaluation_offline.py"
+      - "scripts/compare_workflows_offline.py"
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
@@ -48,5 +49,7 @@ jobs:
       - name: Compare the full baseline
         if: github.event_name != 'pull_request'
         run: uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile full
+      - name: Compare the current and updated workflows
+        run: uv run --offline --locked --no-sync python -m scripts.compare_workflows_offline --profile full
       - name: Check saved reports from the real workflow
-        run: uv run --offline --locked --no-sync pytest -q tests/unit/test_evaluation.py tests/unit/test_benchmark_gate.py tests/integration/test_evaluation_run.py
+        run: uv run --offline --locked --no-sync pytest -q tests/unit/test_evaluation.py tests/unit/test_benchmark_gate.py tests/unit/test_workflow_evaluation.py tests/integration/test_evaluation_run.py tests/integration/test_architecture_evaluation.py

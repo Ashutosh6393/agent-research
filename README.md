@@ -118,6 +118,14 @@ Use `--candidates PATH` to score your own local report snapshots. The JSON file 
 
 DeepEval (a tool for judging report quality) is optional. Local tests use fixed scores to check how the app handles its results. The real package still needs a local install and check.
 
+Compare the search workflow with the updated one on ten fixed questions. This needs the test database.
+
+```powershell
+uv run --offline --locked --no-sync python -m scripts.compare_workflows_offline --profile full
+```
+
+It shows route, status, coverage, cost, and time for both. It fails on an unsupported claim, private text, overspending, an early release, or a lower score. Replies are fixed, so it does not measure a live model.
+
 ## Target architecture
 
 agent-research is a modular monolith (one codebase with clear parts). FastAPI accepts a question and returns a job ID. A separate worker process runs one LangGraph workflow. PostgreSQL stores jobs, evidence, reports, and separate graph checkpoints (saved copies of progress).

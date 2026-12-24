@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import AnyHttpUrl, Field, model_validator
 
 from agent_research.research.schemas.common import NonBlank, ResearchData
+from agent_research.research.schemas.evidence import InternalUrl
 
 from .leap_year import LeapYearFact
 
@@ -14,7 +15,7 @@ DEFAULT_DATASET = Path(__file__).with_name("data") / "research-v1.json"
 
 
 class ReviewedPassage(ResearchData):
-    url: AnyHttpUrl
+    url: AnyHttpUrl | InternalUrl
     passage: NonBlank
 
 

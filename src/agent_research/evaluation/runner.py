@@ -200,6 +200,17 @@ def evaluate_report(case: EvaluationCase, report: ResearchReport, evidence: list
     return results
 
 
+def break_citation(report: ResearchReport) -> None:
+    """Keep the report valid while removing an entire required evidence link."""
+    if report.key_findings:
+        report.key_findings[0] = report.key_findings[0].model_copy(update={"evidence_ids": [UUID(int=0)]})
+    elif report.disagreements:
+        sides = report.disagreements[0].viewpoints
+        sides[0] = sides[0].model_copy(update={"evidence_ids": [UUID(int=0)]})
+    else:
+        report.limitations.clear()
+
+
 def run_fixture_suite(dataset: EvaluationDataset, profile: Profile, *, regression_case: str | None = None,
                       judge: DeepEvalAdapter | None = None,
                       candidates: dict[str, CandidateReport] | None = None) -> EvaluationSuite:
@@ -222,14 +233,7 @@ def run_fixture_suite(dataset: EvaluationDataset, profile: Profile, *, regressio
         else:
             report, evidence, sources = fixture_report(case)
         if case.id == regression_case:
-            # Keep the report valid while removing an entire required evidence link.
-            if report.key_findings:
-                report.key_findings[0] = report.key_findings[0].model_copy(update={"evidence_ids": [UUID(int=0)]})
-            elif report.disagreements:
-                sides = report.disagreements[0].viewpoints
-                sides[0] = sides[0].model_copy(update={"evidence_ids": [UUID(int=0)]})
-            else:
-                report.limitations.clear()
+            break_citation(report)
         try:
             metrics = evaluate_report(case, report, evidence, sources, judge=judge)
             if components is not None:

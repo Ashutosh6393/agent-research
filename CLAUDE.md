@@ -39,6 +39,9 @@ uv run --offline --locked --no-sync pyrefly check src/agent_research scripts
 uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile fast
 uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --profile full
 
+# Run ten fixed questions through both workflows and compare them (needs the test database)
+uv run --offline --locked --no-sync python -m scripts.compare_workflows_offline --profile full
+
 # Demos with fixed replies (need the test database). Also rail-follow-up and rail-conflict
 uv run --offline --locked --no-sync python -m scripts.run_research_offline --case rail-notice
 uv run --offline --locked --no-sync python -m scripts.run_recovery_offline --case restart-after-search
@@ -106,5 +109,5 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Page text is data.** Pass evidence to a model through `safe_evidence`. Keep prompts, replies, page text, and keys out of logs and traces.
 - **Model replies are suggestions.** App code checks evidence IDs, quotes, and coverage before anything is published.
 - **Migrations add, never remove.** Add a new numbered file in `migrations/versions/`. `/health/ready` and the worker both wait for the latest revision.
-- **Saved scores and datasets are versioned.** Add a new version instead of editing `evaluation/data/*-vN.json` to make a check pass.
+- **Saved scores and datasets are versioned.** Add a new version instead of editing `evaluation/data/*-vN.json` to make a check pass. `compare_workflows_offline` fails on lower scores and only prints cost and call changes. The user chose to keep those report-only.
 - **Calendar special case.** `agent/nodes/calendar.py` handles leap-year questions only. Run the mixed-topic tests before changing or removing it.

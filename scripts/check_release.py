@@ -113,6 +113,8 @@ def main() -> int:
                                    "tests/unit/test_security_input.py", "tests/integration/test_research_security.py")),
         ("fast evaluation", lambda: command(sys.executable, "-m", "scripts.run_evaluation_offline", "--profile", "fast")),
         ("full evaluation", lambda: command(sys.executable, "-m", "scripts.run_evaluation_offline", "--profile", "full")),
+        ("workflow comparison", lambda: command(sys.executable, "-m", "scripts.compare_workflows_offline",
+                                                "--profile", "full")),
     ]
     if args.strict or not args.checks_only:
         checks.append(("evaluation and trace SDKs", lambda: run_required_pytest(

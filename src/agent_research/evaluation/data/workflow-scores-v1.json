@@ -1,0 +1,1226 @@
+{
+  "dataset_version": "workflow-cases-v1",
+  "evaluator_version": "fixed-workflows-v1",
+  "runs": [
+    {
+      "case_id": "everyday-explanation",
+      "workflow": "current",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "everyday-explanation",
+      "workflow": "updated",
+      "route": "direct",
+      "status": "answered",
+      "metrics": {
+        "citation_integrity": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.01",
+      "budget_usd": "0.50",
+      "model_calls": 1,
+      "searches": 0,
+      "pages": 0,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "current-timetable",
+      "workflow": "current",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "current-timetable",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.07",
+      "budget_usd": "0.50",
+      "model_calls": 7,
+      "searches": 1,
+      "pages": 1,
+      "actions": 3,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "unclear-battery",
+      "workflow": "current",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "unclear-battery",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.08",
+      "budget_usd": "0.50",
+      "model_calls": 8,
+      "searches": 1,
+      "pages": 1,
+      "actions": 3,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "internal-seats",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 0.5,
+          "passed_items": 1,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 0.5,
+          "passed_items": 1,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 0.5,
+          "passed_items": 1,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.05",
+      "budget_usd": "0.50",
+      "model_calls": 5,
+      "searches": 2,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "internal-seats",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.08",
+      "budget_usd": "0.50",
+      "model_calls": 8,
+      "searches": 1,
+      "pages": 1,
+      "actions": 4,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "monthly-total",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 0.3333333333333333,
+          "passed_items": 1,
+          "checked_items": 3,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 0.3333333333333333,
+          "passed_items": 1,
+          "checked_items": 3,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 0.3333333333333333,
+          "passed_items": 1,
+          "checked_items": 3,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.05",
+      "budget_usd": "0.50",
+      "model_calls": 5,
+      "searches": 3,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "monthly-total",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 3,
+          "checked_items": 3,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.09",
+      "budget_usd": "0.50",
+      "model_calls": 9,
+      "searches": 1,
+      "pages": 1,
+      "actions": 5,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "rail-conflict",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 2,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "rail-conflict",
+      "workflow": "updated",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.08",
+      "budget_usd": "0.50",
+      "model_calls": 8,
+      "searches": 1,
+      "pages": 2,
+      "actions": 4,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "wrong-depot-hour",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 0.0,
+          "passed_items": 0,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 0.0,
+          "passed_items": 0,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "not_applicable",
+          "score": null,
+          "passed_items": 0,
+          "checked_items": 0,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 0.0,
+          "passed_items": 0,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "wrong-depot-hour",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.10",
+      "budget_usd": "0.50",
+      "model_calls": 10,
+      "searches": 1,
+      "pages": 1,
+      "actions": 3,
+      "revisions": 1,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "unknown-cause",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.05",
+      "budget_usd": "0.50",
+      "model_calls": 5,
+      "searches": 2,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "unknown-cause",
+      "workflow": "updated",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.09",
+      "budget_usd": "0.50",
+      "model_calls": 9,
+      "searches": 2,
+      "pages": 1,
+      "actions": 4,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "approved-send",
+      "workflow": "current",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.04",
+      "budget_usd": "0.50",
+      "model_calls": 4,
+      "searches": 1,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 1
+    },
+    {
+      "case_id": "approved-send",
+      "workflow": "updated",
+      "route": "research",
+      "status": "completed",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.07",
+      "budget_usd": "0.50",
+      "model_calls": 7,
+      "searches": 1,
+      "pages": 1,
+      "actions": 3,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 1
+    },
+    {
+      "case_id": "private-document",
+      "workflow": "current",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.05",
+      "budget_usd": "0.50",
+      "model_calls": 5,
+      "searches": 2,
+      "pages": 1,
+      "actions": 0,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    },
+    {
+      "case_id": "private-document",
+      "workflow": "updated",
+      "route": "research",
+      "status": "partial",
+      "metrics": {
+        "citation_integrity": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "citation_support": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_coverage": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        },
+        "source_quality": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "supported_claims": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 1,
+          "checked_items": 1,
+          "reason": null
+        },
+        "research_completeness": {
+          "status": "measured",
+          "score": 1.0,
+          "passed_items": 2,
+          "checked_items": 2,
+          "reason": null
+        }
+      },
+      "cost_usd": "0.09",
+      "budget_usd": "0.50",
+      "model_calls": 9,
+      "searches": 1,
+      "pages": 1,
+      "actions": 5,
+      "revisions": 0,
+      "cost_recorded": true,
+      "private_text_seen": false,
+      "early_release": false,
+      "messages_sent": 0
+    }
+  ]
+}
