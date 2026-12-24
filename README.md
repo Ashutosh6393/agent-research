@@ -22,6 +22,8 @@ Phase 8 scores research reports for citation support, coverage, source quality, 
 
 Phase 9 adds separate Docker targets for the API and worker. It includes local release checks and a test stack with fixed providers. See the [operations guide](docs/operations.md).
 
+The [system design](docs/system-design.md) explains how all the parts fit together, with diagrams.
+
 ## Model gateway
 
 Research runs send model requests through Cloudflare AI Gateway. OpenAI is the first choice and xAI is the backup. Both use the same job budget.
