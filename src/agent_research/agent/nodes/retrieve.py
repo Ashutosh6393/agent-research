@@ -17,7 +17,7 @@ from agent_research.tools.extraction.reader import ExtractionFailure
 from agent_research.tools.search.normalize import clean_query, clean_url
 from agent_research.tools.search.tavily import SearchFailure
 
-from .quality import YEAR, named_years, normalized
+from .quality import YEAR, named_years, normalized, passage_terms
 
 INSTITUTIONAL_SUFFIXES = (".gov", ".mil", ".edu", ".gov.uk", ".ac.uk", ".gov.au", ".edu.au", ".gc.ca")
 EXCERPT_SIZE = 500
@@ -36,7 +36,7 @@ def matching_year_questions(text: str, years_by_question: dict[str, set[str]], s
     return {key for key, required in years_by_question.items() if required and required <= years}
 
 
-def excerpt_starts(text: str, years: set[str]) -> list[int]:
+def excerpt_starts(text: str, years: set[str], *, terms: set[str] | None = None) -> list[int]:
     starts = []
     missing = years.copy()
     if missing:
@@ -57,6 +57,32 @@ def excerpt_starts(text: str, years: set[str]) -> list[int]:
             missing.difference_update(year_ends)
             if len(starts) == 2 or not missing:
                 break
+    if not years and terms and len(text) > 2 * EXCERPT_SIZE:
+        def complete_sentences(start: int) -> list[str]:
+            window = text[start:start + EXCERPT_SIZE]
+            sentences = SENTENCE_BOUNDARY.split(window)
+            if start + EXCERPT_SIZE < len(text) and not window.rstrip().endswith((".", "!", "?")):
+                return sentences[:-1]
+            return sentences
+
+        def score(start: int, words: set[str]) -> tuple[int, int]:
+            sentences = complete_sentences(start)
+            first = sentences[0] if sentences else ""
+            # Break ties near the start of the answer, so filler cannot clip its end.
+            return len(words & passage_terms(" ".join(sentences))), len(words & passage_terms(first))
+
+        boundaries = [boundary.end() for boundary in SENTENCE_BOUNDARY.finditer(text)]
+        later = (start for start in boundaries if start >= EXCERPT_SIZE)
+        best = max(later, key=lambda start: score(start, terms), default=EXCERPT_SIZE)
+        if score(best, terms)[0] > score(EXCERPT_SIZE, terms)[0]:
+            # A second passage earns its place by adding terms missing from both the opening and the result.
+            known_terms = passage_terms(" ".join(complete_sentences(0) + complete_sentences(best)))
+            remaining = terms - known_terms
+            separate = (start for start in boundaries if abs(start - best) >= EXCERPT_SIZE)
+            companion = max(separate, key=lambda start: score(start, remaining), default=0)
+            if not score(companion, remaining)[0]:
+                companion = 0
+            return sorted((companion, best))
     for start in (0, EXCERPT_SIZE):
         if len(starts) == 2:
             break
@@ -270,10 +296,19 @@ class Retrieval:
         changes: dict[str, set[str]] = {}
         hits = state["hits"]
         years_by_question: dict[str, set[str]] = {}
+        terms_by_question: dict[str, set[str]] = {}
         if self.review_sources:
             hits = sorted(hits, key=lambda hit: not institutional_host(urlsplit(str(hit["result"]["url"])).hostname))
             plan = ResearchPlan.model_validate(state["plan"])
             years_by_question = {item.id: named_years(item.question) for item in plan.sub_questions}
+            terms_by_question = {item.id: passage_terms(item.question) for item in plan.sub_questions}
+            active_queries = (
+                [PlannedQuery.model_validate(row) for row in state["queries"]]
+                if "queries" in state else plan.search_queries
+            )
+            for query in active_queries:
+                if query.subquestion_id in terms_by_question:
+                    terms_by_question[query.subquestion_id].update(passage_terms(query.query))
         for hit in hits:
             result = SearchResult.model_validate(hit["result"])
             try:
@@ -327,7 +362,8 @@ class Retrieval:
             years = set().union(*(years_by_question.get(question, set()) for question in questions))
             if not years and self.review_sources and institutional_host(source.canonical_url.host):
                 years = set().union(*years_by_question.values())
-            for start in excerpt_starts(text, years):
+            terms = set().union(*(terms_by_question.get(question, set()) for question in questions))
+            for start in excerpt_starts(text, years, terms=terms):
                 size = min(EXCERPT_SIZE, self.excerpt_chars_left)
                 excerpt = text[start:start + size].strip()
                 if excerpt:

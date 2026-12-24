@@ -212,10 +212,17 @@ class ModelCalls:
             "Leave out claims the evidence does not support."
         )
         if "coverage" in state:
-            instruction += " Prefer the evidence IDs from the coverage review for each covered subquestion."
+            instruction += (
+                " Answer the planned subquestions using the reviewed evidence IDs when possible. "
+                "For a why or comparison question, state the reason for the result or difference. "
+                "Use a citation that supports the reason itself. A temperature, date, or other result alone "
+                "does not answer why."
+            )
+        plan = ResearchPlan.model_validate(state["plan"])
         return json.dumps({
             "instruction": instruction,
             "question": self.request.query,
+            "subquestions": {item.id: item.question for item in plan.sub_questions},
             "evidence": safe_evidence(state["evidence"], execution_id=state["execution_id"]),
             "coverage": state.get("coverage", []),
             "disagreements": state.get("disagreements", []),

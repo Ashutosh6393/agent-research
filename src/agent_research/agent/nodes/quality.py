@@ -13,6 +13,16 @@ from agent_research.research.schemas.planning import PlannedQuery
 from .reporting import ReportDraft
 
 YEAR = re.compile(r"\b(?:1[0-9]{3}|20[0-9]{2}|21[0-9]{2})\b")
+PASSAGE_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+COMMON_WORDS = frozenset(
+    "about after also and are because been before between can could does for from had has have how "
+    "into its may more most must needs not other should than that the their them then there these they "
+    "this those through was were what when where which who why will with would".split()
+)
+
+
+def passage_terms(text: str) -> set[str]:
+    return {word for word in PASSAGE_WORD.findall(text.casefold()) if len(word) >= 3 and word not in COMMON_WORDS}
 
 
 def named_years(text: str) -> set[str]:
