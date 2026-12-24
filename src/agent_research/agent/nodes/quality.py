@@ -85,9 +85,10 @@ class ClaimReview(ResearchData):
     index: ReviewNumber = Field(ge=0, strict=True)
     verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
     citations: list[QuotedEvidence | NumberedCitation] = Field(default_factory=list)
+    citation_choices: list[Annotated[ReviewNumber, Field(ge=1, strict=True)]] = Field(default_factory=list)
     answered_subquestion_ids: list[NonBlank] = Field(default_factory=list, max_length=25)
 
-    @field_validator("citations", "answered_subquestion_ids", mode="before")
+    @field_validator("citations", "citation_choices", "answered_subquestion_ids", mode="before")
     @classmethod
     def empty_optional_array(cls, value: object) -> object:
         return [] if value is None else value
@@ -115,9 +116,18 @@ class ClaimReviews(ResearchData):
         return safe or value
 
 
-def resolve_review_quotes(reviews: list[ClaimReview], sentences: Mapping[UUID, Sequence[str]]) -> list[ClaimReview]:
+def resolve_review_quotes(reviews: list[ClaimReview], sentences: Mapping[UUID, Sequence[str]], *,
+                          choices: Mapping[int, Mapping[int, QuotedEvidence]] | None = None) -> list[ClaimReview]:
     resolved = []
     for review in reviews:
+        if review.citation_choices:
+            options = (choices or {}).get(review.index, {})
+            selected = list(dict.fromkeys(review.citation_choices))
+            if not review.citations and all(number in options for number in selected):
+                review = review.model_copy(update={"citations": [options[number] for number in selected],
+                                                   "citation_choices": []})
+            resolved.append(review)
+            continue
         citations: list[QuotedEvidence | NumberedCitation] = []
         for citation in review.citations:
             if isinstance(citation, NumberedCitation):
@@ -201,9 +211,13 @@ def verify_claim_reviews(draft: ReportDraft, evidence: list[Evidence], reviews: 
             reason = "claim_review_missing_or_duplicate"
         elif review.verdict != "supported":
             reason = f"claim_review_{review.verdict}"
+        elif review.citation_choices:
+            reason = "claim_review_invalid_choice"
+        elif not review.citations:
+            reason = "claim_review_no_citations"
         else:
             cited = {citation.evidence_id for citation in review.citations}
-            if not cited or not cited <= set(claim.evidence_ids):
+            if not cited <= (set(claim.evidence_ids) & known.keys()):
                 reason = "claim_review_invalid_citations"
             elif not all(find_quote(citation, known) for citation in review.citations):
                 reason = "claim_review_quote_mismatch"

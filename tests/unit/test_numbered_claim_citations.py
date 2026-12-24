@@ -1,11 +1,12 @@
 from uuid import uuid4
+from collections import Counter
 
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.output_parsers.openai_tools import PydanticToolsParser
 from pydantic import ValidationError
 
-from agent_research.agent.nodes.quality import ClaimReview, ClaimReviews, filter_claims, resolve_review_quotes
+from agent_research.agent.nodes.quality import ClaimReview, ClaimReviews, QuotedEvidence, filter_claims, resolve_review_quotes
 from agent_research.agent.nodes.reporting import ReportDraft
 from agent_research.research.schemas import Evidence, ResearchClaim
 
@@ -61,3 +62,23 @@ def test_bad_sentence_selectors_still_fail(number):
         ClaimReviews.model_validate({"reviews": [{"index": 0, "verdict": "supported", "citations": [
             {"evidence_id": str(uuid4()), "sentence": number},
         ]}]})
+
+
+@pytest.mark.parametrize(("selection", "legacy", "reason"), [
+    (["12"], False, None),
+    ([1], False, "claim_review_invalid_choice"),
+    ([12, 1], False, "claim_review_invalid_choice"),
+    ([], False, "claim_review_no_citations"),
+    ([12], True, "claim_review_invalid_choice"),
+])
+def test_citation_choices_are_bound_to_one_claim(selection, legacy, reason):
+    source = Evidence(source_id=uuid4(), content="2000 was a leap year.", associated_subquestion_ids=["2000"])
+    claim = ResearchClaim(statement=source.content, confidence=0.9, evidence_ids=[source.evidence_id])
+    draft = ReportDraft(findings=[claim])
+    quote = QuotedEvidence(evidence_id=source.evidence_id, quote=source.content)
+    review = ClaimReview.model_validate({"index": 0, "verdict": "supported", "citation_choices": selection,
+                                        "citations": [quote] if legacy else []})
+    resolved = resolve_review_quotes([review], {}, choices={0: {12: quote}, 1: {1: quote}})
+    rejected = Counter()
+    assert filter_claims(draft, [source], resolved, rejections=rejected) == ([claim] if reason is None else [])
+    assert rejected == ({} if reason is None else {reason: 1})

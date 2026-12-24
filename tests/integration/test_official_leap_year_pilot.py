@@ -25,10 +25,11 @@ from test_pipeline_run import owned_store as owned_store  # type: ignore[missing
 
 
 @pytest.mark.parametrize(("review_fails", "draft_fails", "use_numbered", "no_retry", "null_conflicts", "wire_review"), [
-    (False, False, False, False, False, False), (True, False, False, False, False, False),
-    (True, True, False, False, False, False), (True, False, True, False, False, False),
-    (True, False, True, True, False, False), (False, False, True, True, True, False),
-    pytest.param(False, False, True, True, True, True, id="final-review-format"),
+    (False, False, False, False, False, ""), (True, False, False, False, False, ""),
+    (True, True, False, False, False, ""), (True, False, True, False, False, ""),
+    (True, False, True, True, False, ""), (False, False, True, True, True, ""),
+    pytest.param(False, False, True, True, True, "legacy", id="final-review-format"),
+    pytest.param(False, False, True, True, True, "choices", id="claim-citation-choices"),
 ])
 def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
     owned_store, tmp_path, monkeypatch, review_fails, draft_fails, use_numbered, no_retry, null_conflicts, wire_review,
@@ -136,6 +137,16 @@ def test_source_directed_pilot_keeps_the_official_citation_for_both_years(
                         ]} for index, (year, finding) in enumerate(zip(FACTS, payload["claims"], strict=True))
                     ]
                     reply = {"reviews": reviews}
+                    if wire_review == "choices":
+                        for (year, finding), review in zip(zip(FACTS, payload["claims"], strict=True), reviews,
+                                                          strict=True):
+                            if "citation_options" in finding:
+                                review.pop("citations")
+                                review["citation_choices"] = [str(row["choice"]) for row in finding["citation_options"]
+                                                              if year in row["text"]]
+                            elif year == "1900":
+                                review["citations"] = [{"evidence_id": "00000000-0000-0000-0000-000000000001",
+                                                        "sentence": 1}]
                     if wire_review:
                         final_adapter = create_openai_provider(model_id="fixture", api_key=SecretStr("fixture"),
                             model_factory=lambda **_: FinalReviewReply({"reviews": [*reviews, {"index": "9"}]}))
