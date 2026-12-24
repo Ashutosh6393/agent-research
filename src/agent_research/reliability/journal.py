@@ -1,32 +1,42 @@
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from pydantic import TypeAdapter
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from agent_research.agent.state import JsonRecord
-from agent_research.db.models.recovery import RunAttemptRow, RunRow, RunStepRow
+from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunAttemptRow, RunRow, RunStepRow
 from agent_research.db.models.research import UserRow
 from agent_research.observability.runtime import TraceLink, observer
 from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import ExecutionMetadata, ModelUsage, ResearchReport, ResearchRequest
+from agent_research.research.schemas.approval import Decision, DraftReview
 from agent_research.research.schemas.storage import StoredReport
 from agent_research.research.services.store import ResearchStore
 
 from .errors import FailureCode, ProviderFailure
 
-Terminal = Literal["completed", "partial", "failed", "timed_out", "canceled"]
+logger = logging.getLogger(__name__)
+
+Terminal = Literal["completed", "partial", "failed", "timed_out", "canceled", "rejected", "expired"]
+APPROVAL_WAIT = timedelta(days=7)
+MAX_EDIT_ROUNDS = 3
 json_record = TypeAdapter(JsonRecord)
 PRIOR_KEY = "question:model:"
 
 
 class SubmissionConflict(ValueError):
     pass
+
+
+class ReviewConflict(ValueError):
+    """The decision cannot apply to the job as it is now."""
 
 
 class StaleClaim(ValueError):
@@ -64,6 +74,12 @@ class PriorAttempt:
         return max(self.reserved, (self.usage.cost_usd if self.usage else None) or Decimal(0))
 
 
+def _read_review(row: ReviewRow) -> DraftReview:
+    return DraftReview(version=row.version, report=ResearchReport.model_validate(row.payload),
+                       created_at=row.created_at, expires_at=row.expires_at, edits_applied=row.edits_applied,
+                       decision=row.decision, notes=row.notes)
+
+
 def _db_time(session: Session) -> datetime:
     return session.execute(select(func.clock_timestamp())).scalar_one()
 
@@ -75,11 +91,13 @@ class ExecutionJournal:
         self.store = store
 
     @staticmethod
-    def _submitted(session: Session, owner: UUID, key: str, request: ResearchRequest) -> UUID | None:
+    def _submitted(session: Session, owner: UUID, key: str, request: ResearchRequest, *, approval: bool = False,
+                   recipient: str | None = None) -> UUID | None:
         row = session.scalar(select(RunRow).where(RunRow.owner_id == owner, RunRow.submission_key == key))
         if row is None:
             return None
-        if ResearchRepository(session, owner, row.job_id).get_job().request != request:
+        if (ResearchRepository(session, owner, row.job_id).get_job().request != request
+                or (row.approval_required, row.recipient) != (approval, recipient)):
             raise SubmissionConflict("submission_key_conflict")
         return row.job_id
 
@@ -89,19 +107,21 @@ class ExecutionJournal:
             return self._submitted(session, owner_id, key, validated)
 
     def submit(self, owner_id: UUID, key: str, request: ResearchRequest, *, trace: TraceLink | None = None,
-               prior: Sequence[PriorAttempt] = ()) -> UUID:
+               prior: Sequence[PriorAttempt] = (), approval: bool = False, recipient: str | None = None) -> UUID:
         if not key.strip() or len(key) > 128:
             raise ValueError("Invalid submission key")
+        approval = approval or recipient is not None
         validated = self.store.validate_request(request)
         with observer().span("db.submit"), self.store.sessions.begin() as session:
             # Concurrent submissions for one owner must agree on the job ID.
             if session.scalar(select(UserRow.id).where(UserRow.id == owner_id).with_for_update()) is None:
                 raise JobNotFound()
-            saved = self._submitted(session, owner_id, key, validated)
+            saved = self._submitted(session, owner_id, key, validated, approval=approval, recipient=recipient)
             if saved is not None:
                 return saved
             job = ResearchRepository.create_job(session, owner_id, validated)
             run = RunRow(job_id=job.id, owner_id=owner_id, submission_key=key,
+                         approval_required=approval, recipient=recipient,
                          trace_context=trace.model_dump() if trace is not None else None)
             session.add(run)
             if prior:
@@ -142,7 +162,11 @@ class ExecutionJournal:
                 now = _db_time(session)
                 row = session.scalar(select(RunRow).where(
                     RunRow.terminal.is_(False),
-                    or_(RunRow.lease_until.is_(None), RunRow.lease_until <= now),
+                    or_(and_(RunRow.waiting.is_(False),
+                             or_(RunRow.lease_until.is_(None), RunRow.lease_until <= now)),
+                        and_(RunRow.waiting.is_(True), exists().where(
+                            ReviewRow.run_id == RunRow.id, ReviewRow.decision.is_(None),
+                            ReviewRow.expires_at <= now))),
                 ).order_by(RunRow.lease_until.asc().nulls_first(), RunRow.job_id).limit(1).with_for_update(skip_locked=True))
                 if row is None:
                     return None
@@ -162,6 +186,12 @@ class ExecutionJournal:
         if row.terminal or (row.lease_until is not None and row.lease_until > now):
             return None
         repo = ResearchRepository(session, row.owner_id, row.job_id, lock=True)
+        if row.waiting:
+            self._expire(session, row, repo, now)
+            return None
+        if row.resume_seconds is not None:
+            # Time spent waiting for the owner does not count.
+            row.deadline, row.resume_seconds = now + timedelta(seconds=row.resume_seconds), None
         deadline = row.deadline
         if deadline is None:
             settings = self.store.settings
@@ -169,6 +199,9 @@ class ExecutionJournal:
             row.deadline = deadline
             repo.save_execution(ExecutionMetadata(execution_id=row.id, started_at=now, execution_status="running"))
         if row.cancel_requested or deadline <= now:
+            if not row.cancel_requested and self._latest_review(session, row) is not None:
+                self._pause(session, row, repo, now, None, None, None)
+                return None
             self._finish(row, repo, now, "canceled" if row.cancel_requested else "timed_out", None)
             return None
         row.generation += 1
@@ -214,8 +247,15 @@ class ExecutionJournal:
     def cancel(self, owner: UUID, job: UUID) -> None:
         with self.store.sessions.begin() as session:
             row = self._row(session, owner, job)
-            if not row.terminal:
+            if row.waiting:
+                self._decided(session, row, "cancel")
+                self._finish(row, ResearchRepository(session, owner, job, lock=True), _db_time(session), "canceled", None)
+            elif not row.terminal:
                 row.cancel_requested = True
+            else:
+                delivery = session.get(DeliveryRow, row.id, with_for_update=True)
+                if delivery is not None and delivery.status == "pending":
+                    delivery.status, delivery.updated_at = "canceled", _db_time(session)
 
     def read_step(self, claim: RunClaim, key: str) -> JsonRecord | None:
         with self.store.sessions.begin() as session:
@@ -314,4 +354,119 @@ class ExecutionJournal:
         row.terminal = True
         row.report_version = saved.version if saved is not None else None
         row.lease_until = None
+        row.waiting = False
         return saved
+
+    @staticmethod
+    def _latest_review(session: Session, row: RunRow) -> ReviewRow | None:
+        return session.scalar(select(ReviewRow).where(ReviewRow.run_id == row.id)
+                              .order_by(ReviewRow.version.desc()).limit(1))
+
+    def _decided(self, session: Session, row: RunRow, decision: str, notes: str | None = None) -> ReviewRow:
+        review = self._latest_review(session, row)
+        if review is None or review.decision is not None:
+            raise ValueError("The run has no open draft")
+        review.decision, review.notes, review.decided_at = decision, notes, _db_time(session)
+        logger.info("report_decision execution=%s version=%d decision=%s", row.id, review.version, decision)
+        return review
+
+    def _expire(self, session: Session, row: RunRow, repo: ResearchRepository, now: datetime) -> bool:
+        review = self._latest_review(session, row)
+        if review is None or review.expires_at > now:
+            return False
+        self._decided(session, row, "expire")
+        self._finish(row, repo, now, "expired", None)
+        return True
+
+    def _pause(self, session: Session, row: RunRow, repo: ResearchRepository, now: datetime, status: Terminal | None,
+               report: ResearchReport | None, metadata: ExecutionMetadata | None) -> None:
+        previous = self._latest_review(session, row)
+        execution = metadata or repo.get_job().execution
+        if execution is None or row.deadline is None:
+            raise ValueError("Execution was not started")
+        if report is not None and status is not None:
+            repo.check_report(report)
+            payload, outcome = report.model_dump(mode="json"), status
+        elif previous is not None:
+            # The edit did not work, so its owner gets the earlier draft back.
+            payload, outcome = previous.payload, previous.outcome
+            saved = repo.get_job().execution
+            execution = execution.model_copy(update={"quality_counts": saved.quality_counts if saved else None})
+        else:
+            raise ValueError("There is no draft to review")
+        session.add(ReviewRow(
+            run_id=row.id, version=previous.version + 1 if previous else 1, payload=payload, outcome=outcome,
+            edits_applied=report is not None if previous else None, created_at=now, expires_at=now + APPROVAL_WAIT,
+        ))
+        row.waiting, row.lease_until = True, None
+        row.resume_seconds = max(0, int((row.deadline - now).total_seconds()))
+        repo.save_execution(execution.model_copy(update={"execution_status": "awaiting_approval", "completed_at": None}))
+
+    def pause(self, claim: RunClaim, status: Terminal | None, report: ResearchReport | None,
+              metadata: ExecutionMetadata) -> bool:
+        """Save a draft and give up the claim in one step. Without a report, offer the earlier draft again."""
+        with observer().span("db.finish"), self.store.sessions.begin() as session:
+            row, now = self._check(session, claim)
+            repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
+            if row.cancel_requested:
+                self._finish(row, repo, now, "canceled", None, metadata)
+                return False
+            self._pause(session, row, repo, now, status, report, metadata)
+            return True
+
+    def approval(self, claim: RunClaim) -> tuple[bool, DraftReview | None]:
+        """Say whether this run needs approval, and which edit it is working on."""
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            review = self._latest_review(session, row)
+            return row.approval_required, _read_review(review) if review is not None else None
+
+    def latest_draft(self, owner: UUID, job: UUID) -> DraftReview | None:
+        with self.store.sessions() as session:
+            review = session.scalar(select(ReviewRow).join(RunRow, RunRow.id == ReviewRow.run_id).where(
+                RunRow.owner_id == owner, RunRow.job_id == job).order_by(ReviewRow.version.desc()).limit(1))
+            return _read_review(review) if review is not None else None
+
+    def decide(self, owner: UUID, job: UUID, version: int, decision: Decision, notes: str | None = None) -> None:
+        with self.store.sessions.begin() as session:
+            problem = self._decide(session, self._row(session, owner, job), version, decision, notes)
+        # An expired wait is saved first, then reported.
+        if problem is not None:
+            raise ReviewConflict(problem)
+
+    def _decide(self, session: Session, row: RunRow, version: int, decision: Decision, notes: str | None) -> str | None:
+        latest = self._latest_review(session, row)
+        if latest is None:
+            return "not_awaiting_approval"
+        target = session.get(ReviewRow, (row.id, version))
+        if target is not None and (target.decision, target.notes) == (decision, notes):
+            return None
+        if target is None or target.version != latest.version:
+            return "stale_draft"
+        if target.decision is not None:
+            return {"cancel": "not_awaiting_approval", "expire": "approval_expired"}.get(
+                target.decision, "review_already_decided")
+        repo = ResearchRepository(session, row.owner_id, row.job_id, lock=True)
+        now = _db_time(session)
+        if self._expire(session, row, repo, now):
+            return "approval_expired"
+        if decision == "request_edits":
+            # Every version after the first came from an edit.
+            if target.version > MAX_EDIT_ROUNDS or not row.resume_seconds:
+                return "edit_limit"
+            execution = repo.get_job().execution
+            if execution is None:
+                raise ValueError("Execution was not started")
+            self._decided(session, row, decision, notes)
+            repo.save_execution(execution.model_copy(update={"execution_status": "running"}))
+            row.waiting, row.current_stage = False, "synthesize"
+            return None
+        self._decided(session, row, decision)
+        if decision == "reject":
+            self._finish(row, repo, now, "rejected", None)
+            return None
+        saved = self._finish(row, repo, now, cast(Terminal, target.outcome), ResearchReport.model_validate(target.payload))
+        if row.recipient is not None and saved is not None:
+            session.add(DeliveryRow(run_id=row.id, report_version=saved.version, recipient=row.recipient,
+                                    status="pending", updated_at=now))
+        return None

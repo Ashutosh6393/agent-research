@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from agent_research.config import Settings
-from agent_research.db.models.recovery import RunRow
+from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunRow
 from agent_research.db.models.research import JobRow
 from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan
@@ -48,15 +48,26 @@ class ResearchStore:
         with self._owned(owner_id, job_id) as repo:
             return repo.get_job()
 
-    def get_job_status(self, owner_id: UUID, job_id: UUID) -> tuple[JobRow, str | None]:
-        statement = select(JobRow, RunRow.current_stage).outerjoin(RunRow, RunRow.job_id == JobRow.id).where(
+    def get_job_status(self, owner_id: UUID, job_id: UUID) -> tuple[JobRow, str | None, dict]:
+        statement = select(JobRow, RunRow.current_stage, RunRow.id, RunRow.approval_required).outerjoin(RunRow, RunRow.job_id == JobRow.id).where(
             JobRow.user_id == owner_id, JobRow.id == job_id,
         ).options(load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at))
         with self.sessions() as session:
             result = session.execute(statement).one_or_none()
             if result is None:
                 raise JobNotFound()
-            return result[0], result[1]
+            job, stage, run_id, approval_required = result
+            extra: dict = {}
+            if approval_required:
+                review = session.execute(select(ReviewRow.version, ReviewRow.expires_at, ReviewRow.decision).where(
+                    ReviewRow.run_id == run_id).order_by(ReviewRow.version.desc()).limit(1)).one_or_none()
+                if review is not None:
+                    extra["review"] = {"draft_version": review.version, "expires_at": review.expires_at,
+                                       "decision": review.decision}
+                delivery = session.scalar(select(DeliveryRow.status).where(DeliveryRow.run_id == run_id))
+                if delivery is not None:
+                    extra["delivery"] = {"status": delivery}
+            return job, stage, extra
 
     def list_jobs(self, owner_id: UUID, *, offset: int, limit: int, status: str | None,
                   created_from: datetime | None, created_before: datetime | None) -> list[JobRow]:

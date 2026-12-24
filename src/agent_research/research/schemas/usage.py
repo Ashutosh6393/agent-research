@@ -29,12 +29,13 @@ class ExecutionMetadata(ResearchData):
     retry_count: Count = 0
     fallback_count: Count = 0
     model_versions: dict[NonBlank, NonBlank] = Field(default_factory=dict)
-    execution_status: Literal["running", "completed", "partial", "timed_out", "failed", "canceled"]
+    execution_status: Literal["running", "awaiting_approval", "completed", "partial", "timed_out", "failed",
+                              "canceled", "rejected", "expired"]
 
     @model_validator(mode="after")
     def check_times(self) -> Self:
         if self.completed_at is not None:
-            if self.execution_status == "running":
+            if self.execution_status in {"running", "awaiting_approval"}:
                 raise ValueError("A running execution cannot have a completion time")
             if self.completed_at < self.started_at:
                 raise ValueError("Completion cannot come before the start")

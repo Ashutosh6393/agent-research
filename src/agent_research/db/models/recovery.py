@@ -24,6 +24,37 @@ class RunRow(IdRow, Base):
     report_version: Mapped[int | None]
     trace_context: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     current_stage: Mapped[str | None] = mapped_column(String(20))
+    approval_required: Mapped[bool] = mapped_column(default=False)
+    waiting: Mapped[bool] = mapped_column(default=False)
+    recipient: Mapped[str | None] = mapped_column(String(254))
+    resume_seconds: Mapped[int | None]
+
+
+class ReviewRow(Base):
+    __tablename__ = "report_reviews"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[dict] = mapped_column(JSONB)
+    outcome: Mapped[str] = mapped_column(String(20))
+    edits_applied: Mapped[bool | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decision: Mapped[str | None] = mapped_column(String(20))
+    notes: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DeliveryRow(Base):
+    __tablename__ = "report_deliveries"
+
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True)
+    report_version: Mapped[int]
+    recipient: Mapped[str] = mapped_column(String(254))
+    status: Mapped[str] = mapped_column(String(20))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    receipt: Mapped[str | None] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class RunStepRow(Base):

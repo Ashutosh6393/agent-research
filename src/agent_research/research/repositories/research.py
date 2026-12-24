@@ -67,7 +67,7 @@ class ResearchRepository:
                          execution=job.execution)
 
     def _active_execution_id(self) -> UUID | None:
-        if self.job.status == "running" and self.job.execution is not None:
+        if self.job.status in {"running", "awaiting_approval"} and self.job.execution is not None:
             return ExecutionMetadata.model_validate(self.job.execution).execution_id
         return None
 
@@ -184,7 +184,8 @@ class ResearchRepository:
                 raise InvalidResearchLinks("Evidence must point to subquestions in the plan")
             row.payload = data.model_dump(mode="json")
 
-    def save_report(self, report: ResearchReport) -> StoredReport:
+    def check_report(self, report: ResearchReport) -> set[UUID]:
+        """Return the cited evidence IDs, or fail if a link leaves this execution."""
         data = ResearchReport.model_validate(report)
         execution_id = self._active_execution_id()
         citations = {item for claim in data.key_findings for item in claim.evidence_ids}
@@ -198,6 +199,12 @@ class ResearchRepository:
             raise InvalidResearchLinks("Every citation must point to evidence from this execution")
         if set(data.sources) != set(links.values()) or len(set(data.sources)) != len(data.sources):
             raise InvalidResearchLinks("Report sources must match the sources of the cited evidence")
+        return citations
+
+    def save_report(self, report: ResearchReport) -> StoredReport:
+        data = ResearchReport.model_validate(report)
+        citations = self.check_report(data)
+        execution_id = self._active_execution_id()
         latest = self.session.scalar(select(func.max(ReportRow.version)).where(ReportRow.job_id == self.job.id))
         format_version = 2 if data.disagreements else DATA_FORMAT_VERSION
         payload = data.model_dump(mode="json", exclude={"disagreements"} if format_version == 1 else None)

@@ -32,7 +32,7 @@ from agent_research.workers.postgres import PostgresResearchWorker
 from scripts.run_recovery_offline import local_url
 from scripts.run_research_offline import ROOT, fixed_rail_providers
 
-BASELINE = ROOT / "tests" / "fixtures" / "research" / "workflow-baseline-v2.json"
+BASELINE = ROOT / "tests" / "fixtures" / "research" / "workflow-baseline-v3.json"
 CASES = ("rail-notice", "rail-follow-up", "rail-conflict")
 HEADERS = {"Authorization": "Bearer offline-fixture"}
 UUID_TEXT = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
@@ -167,7 +167,7 @@ def main() -> int:
     if args.record is not None and args.record.exists():
         parser.error("That baseline already exists. Record a new version instead.")
 
-    current: dict[str, Any] = {"version": 2, "routes": public_routes(), "cases": {}}
+    current: dict[str, Any] = {"version": 3, "routes": public_routes(), "cases": {}}
     with temporary_store(local_url()) as (store, owner):
         for case in CASES:
             started = perf_counter()

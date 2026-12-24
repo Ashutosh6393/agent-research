@@ -43,6 +43,7 @@ uv run --offline --locked --no-sync python -m scripts.run_evaluation_offline --p
 uv run --offline --locked --no-sync python -m scripts.run_research_offline --case rail-notice
 uv run --offline --locked --no-sync python -m scripts.run_recovery_offline --case restart-after-search
 uv run --offline --locked --no-sync python -m scripts.run_actions_offline --case compare
+uv run --offline --locked --no-sync python -m scripts.run_approval_offline
 
 # Compare the workflow with its saved baseline (needs the test database)
 uv run --offline --locked --no-sync python -m scripts.record_workflow_baseline
@@ -73,6 +74,8 @@ Each database test creates its own schema and drops it afterwards, so separate p
 3. `research/services/run.py` wires everything together: limits, budget, model router, replay wrappers, checkpoints, and the final status. Start here to understand a run.
 4. `agent/graph.py` defines the one LangGraph workflow: `plan → search → extract → assess → (search again, or synthesize) → verify`. `assess` exists only when a quality reviewer is passed. With `AGENT_RESEARCH_RESEARCH_ACTIONS_ENABLED` on, new jobs use `act` in place of `search` and `extract`: the model proposes one action per turn and `agent/nodes/actions.py` checks it, then runs it. `agent/nodes/report_review.py` then decides after each check: revise the draft (at most twice), return to `act`, or finish with the best checked report. Off by default.
 5. The report is `completed`, or `partial` if any issue remains. Other outcomes are `failed`, `timed_out`, and `canceled`.
+6. With `require_approval` or `deliver_to`, the job stops at `awaiting_approval` instead. `ExecutionJournal.pause` saves a draft version and gives up the claim, so no worker is held. The owner reads `/draft` and answers through `/review`. An edit reopens the same graph thread at the draft step. Only approval saves a report. A wait ends as `expired` after 7 days.
+7. `workers/delivery.py` sends an approved report at most once. Only `LocalOutbox` (a stand-in for tests and the demo) exists. The production API and worker set up no recipient rule and no sender.
 
 | Folder in `src/agent_research/` | Job |
 |---|---|
@@ -91,6 +94,8 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Replay order.** Saved search, page, and model calls are keyed by their position in a run. Adding, removing, or reordering calls inside a step can break jobs already in progress. `run.py` has a `format_version` branch for older runs. Follow that pattern. Versions: 1 is the oldest, 2 is the search workflow, 3 is the action loop. A resumed job follows its saved version, not the switch.
 - **Runtime state.** `ModelCalls`, `Retrieval`, and `QualitySteps` each have `snapshot()` and `restore()`. New mutable fields must be in both, or they are lost when a worker restarts.
 - **Outside calls go through the wrappers.** In a worker run, use the `Replay*` classes and the shared budget. Retries and fallbacks count against the same job budget.
+- **Never resend blindly.** After an unclear send, look up the recorded result. Without one, the delivery is `held` for a person.
+- **Waiting is not working.** `resume_seconds` holds the working time left during a pause. Decisions lock the run row, so the first one wins.
 - **Limits only go down.** The caps are 3 rounds, 15 searches, 30 pages, 180 seconds, and $0.50. Settings can lower them.
 - **Spend before a job exists still counts.** A routing call is saved with the job as a `question:model:N` attempt, and the worker starts with that amount held.
 - **Internal documents are test-only.** The production worker passes no document reader. Access is not rechecked when a report is read, so keep it that way until architecture-update Phase 6 lands.

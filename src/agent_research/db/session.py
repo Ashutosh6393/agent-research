@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from agent_research.config import Settings
 
-SCHEMA_REVISION = "0009_research_run_stage"
+SCHEMA_REVISION = "0010_report_approval"
 
 
 def create_database_engine(settings: Settings) -> Engine:

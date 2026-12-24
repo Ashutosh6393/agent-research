@@ -1,8 +1,11 @@
+import re
+
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 RESEARCH_BODY_BYTES = 64 * 1024
 SUBMISSION_PATHS = {"/research/jobs", "/api/v1/research", "/api/v1/questions"}
+REVIEW_PATH = re.compile(r"/(api/v1/research|research/jobs)/[^/]+/review")
 
 
 class ResearchBodyLimit:
@@ -18,7 +21,8 @@ class ResearchBodyLimit:
         root = scope.get("root_path", "").rstrip("/")
         if root and path.startswith(f"{root}/"):
             path = path[len(root):]
-        if path.rstrip("/") not in SUBMISSION_PATHS:
+        path = path.rstrip("/")
+        if path not in SUBMISSION_PATHS and not REVIEW_PATH.fullmatch(path):
             await self.app(scope, receive, send)
             return
 

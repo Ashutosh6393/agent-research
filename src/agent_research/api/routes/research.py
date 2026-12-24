@@ -9,10 +9,12 @@ from pydantic import AwareDatetime
 from agent_research.api.errors import error_response
 from agent_research.guardrails.rate_limit import SubmissionLimit
 from agent_research.observability.runtime import observer
-from agent_research.reliability.journal import ExecutionJournal, PriorAttempt, SubmissionConflict
+from agent_research.reliability.journal import ExecutionJournal, PriorAttempt, ReviewConflict, SubmissionConflict
 from agent_research.research.repositories import JobNotFound
-from agent_research.research.schemas import ResearchRequest
+from agent_research.research.schemas import ResearchReport, ResearchRequest
+from agent_research.research.schemas.approval import ResearchSubmission, ReviewRequest
 from agent_research.research.services.store import ResearchStore
+from agent_research.tools.delivery import RecipientRule
 from agent_research.tools.search.normalize import clean_url
 
 router = APIRouter()
@@ -40,9 +42,17 @@ def _store(request: Request) -> ResearchStore:
 Owner = Annotated[UUID, Depends(_caller)]
 Store = Annotated[ResearchStore, Depends(_store)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
-JobStatus = Literal["queued", "running", "completed", "partial", "failed", "timed_out", "canceled"]
+JobStatus = Literal["queued", "running", "awaiting_approval", "completed", "partial", "failed", "timed_out", "canceled",
+                    "rejected", "expired"]
 STAGE_PROGRESS = {"plan": 10, "act": 40, "search": 30, "extract": 50, "assess": 65, "synthesize": 80, "verify": 95}
 STATUS_ERRORS = {"failed": "research_failed", "timed_out": "research_timed_out"}
+REVIEW_ERRORS = {
+    "not_awaiting_approval": "This job is not waiting for approval.",
+    "stale_draft": "This is not the latest draft. Read the latest draft and decide again.",
+    "review_already_decided": "This draft already has a different decision.",
+    "approval_expired": "The time to approve this draft has passed.",
+    "edit_limit": "No more edits are possible. Approve or reject this draft.",
+}
 
 
 def _job_view(job) -> dict:
@@ -71,11 +81,13 @@ def submission_error(request: Request, error: ValueError) -> JSONResponse:
 
 
 def queue_research(request: Request, owner: UUID, store: ResearchStore, key: str, data: ResearchRequest, *,
-                   prior: Sequence[PriorAttempt] = ()) -> dict | JSONResponse:
+                   prior: Sequence[PriorAttempt] = (), approval: bool = False,
+                   recipient: str | None = None) -> dict | JSONResponse:
     try:
         telemetry = observer()
         with telemetry.span("research.submit") as span:
-            job = ExecutionJournal(store).submit(owner, key, data, trace=telemetry.link(), prior=prior)
+            job = ExecutionJournal(store).submit(owner, key, data, trace=telemetry.link(), prior=prior,
+                                                 approval=approval, recipient=recipient)
             span.set(job_id=job, outcome="completed")
             return _job_view(store.get_job(owner, job))
     except JobNotFound:
@@ -86,10 +98,17 @@ def queue_research(request: Request, owner: UUID, store: ResearchStore, key: str
 
 @router.post("/research/jobs", status_code=202, include_in_schema=False)
 @router.post("/api/v1/research", status_code=202)
-def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, key: Key):
+def submit(request: Request, data: ResearchSubmission, owner: Owner, store: Store, key: Key):
     if (blocked := limit_error(request, owner)) is not None:
         return blocked
-    return queue_research(request, owner, store, key, data)
+    if data.deliver_to is not None:
+        allowed: RecipientRule | None = request.app.state.recipient_allowed
+        if allowed is None:
+            return error_response(request, 422, "delivery_unavailable", "This service cannot send reports.")
+        if not allowed(owner, data.deliver_to):
+            return error_response(request, 422, "recipient_not_allowed", "Reports cannot be sent to this address.")
+    return queue_research(request, owner, store, key, data.as_research(), approval=data.approval,
+                          recipient=data.deliver_to)
 
 
 @router.get("/api/v1/research")
@@ -110,18 +129,34 @@ def list_research_jobs(owner: Owner, store: Store, request: Request,
 @router.get("/api/v1/research/{job_id}")
 def status(job_id: UUID, owner: Owner, store: Store):
     try:
-        job, stage = store.get_job_status(owner, job_id)
+        job, stage, extra = store.get_job_status(owner, job_id)
     except JobNotFound:
         raise HTTPException(status_code=404) from None
     current_stage = stage if stage in STAGE_PROGRESS else job.status
     progress = STAGE_PROGRESS.get(current_stage)
     if job.status == "queued":
         current_stage, progress = "queued", 0
-    elif job.status in {"completed", "partial"}:
+    elif job.status == "awaiting_approval":
+        current_stage, progress = "approval", 95
+    elif job.status in {"completed", "partial", "rejected", "expired"}:
         current_stage, progress = "finished", 100
     error = STATUS_ERRORS.get(job.status)
     return {**_job_view(job), "current_stage": current_stage, "progress": progress,
-            "error": {"code": error} if error else None}
+            "error": {"code": error} if error else None, **extra}
+
+
+def _report_links(store: ResearchStore, owner: UUID, job_id: UUID, data: ResearchReport) -> dict:
+    used_sources = set(data.sources)
+    cited = {key for finding in data.key_findings for key in finding.evidence_ids}
+    cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
+    return {
+        "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
+                    for item in store.list_sources(owner, job_id)
+                    if item.source_id in used_sources
+                    and (item.details is not None or clean_url(str(item.canonical_url)) is not None)],
+        "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
+                      for item in store.list_evidence(owner, job_id) if item.evidence_id in cited],
+    }
 
 
 @router.get("/research/jobs/{job_id}/report", include_in_schema=False)
@@ -133,22 +168,33 @@ def report(job_id: UUID, owner: Owner, store: Store):
         if not reports:
             raise HTTPException(status_code=404)
         current = reports[-1]
-        data = current.data
-        used_sources = set(data.sources)
-        cited = {key for finding in data.key_findings for key in finding.evidence_ids}
-        cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
-        return {
-            "report": current,
-            "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
-                        for item in store.list_sources(owner, job_id)
-                        if item.source_id in used_sources
-                        and (item.details is not None or clean_url(str(item.canonical_url)) is not None)],
-            "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
-                          for item in store.list_evidence(owner, job_id) if item.evidence_id in cited],
-            "execution_metadata": job.execution,
-        }
+        return {"report": current, **_report_links(store, owner, job_id, current.data),
+                "execution_metadata": job.execution}
     except JobNotFound:
         raise HTTPException(status_code=404) from None
+
+
+@router.get("/research/jobs/{job_id}/draft", include_in_schema=False)
+@router.get("/api/v1/research/{job_id}/draft")
+def draft(job_id: UUID, owner: Owner, store: Store):
+    latest = ExecutionJournal(store).latest_draft(owner, job_id)
+    if latest is None:
+        raise HTTPException(status_code=404)
+    return {"draft_version": latest.version, "expires_at": latest.expires_at, "edits_applied": latest.edits_applied,
+            "decision": latest.decision, "report": {"data": latest.report},
+            **_report_links(store, owner, job_id, latest.report)}
+
+
+@router.post("/research/jobs/{job_id}/review", include_in_schema=False)
+@router.post("/api/v1/research/{job_id}/review")
+def review(request: Request, job_id: UUID, data: ReviewRequest, owner: Owner, store: Store):
+    try:
+        ExecutionJournal(store).decide(owner, job_id, data.draft_version, data.decision, data.notes)
+        return _job_view(store.get_job(owner, job_id))
+    except JobNotFound:
+        raise HTTPException(status_code=404) from None
+    except ReviewConflict as error:
+        return error_response(request, 409, str(error), REVIEW_ERRORS[str(error)])
 
 
 @router.post("/research/jobs/{job_id}/cancel", status_code=202, include_in_schema=False)

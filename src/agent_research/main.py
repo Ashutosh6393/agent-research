@@ -52,6 +52,8 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
     app.state.research_store = research_store
     # Direct answers stay off until a deployment supplies a model router.
     app.state.question_router = None
+    # Sending stays off until a deployment supplies a rule for who may receive reports.
+    app.state.recipient_allowed = None
     if readiness_probe is not None:
         app.state.readiness_probe = readiness_probe
     elif engine is not None:

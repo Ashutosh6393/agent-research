@@ -25,6 +25,8 @@ class ResearchMetrics(BaseModel):
     failed: int = 0
     canceled: int = 0
     timed_out: int = 0
+    rejected: int = 0
+    expired: int = 0
     average_seconds: float | None = None
     known_cost_usd: str = "0"
     unknown_cost_attempts: int = 0
@@ -52,15 +54,16 @@ def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
     known_cost = Decimal(0)
     provider_costs: dict[str, Decimal] = defaultdict(Decimal)
     with sessions() as session:
-        executions = session.scalars(select(JobRow.execution).join(RunRow, RunRow.job_id == JobRow.id).where(
+        executions = session.execute(select(JobRow.execution, RunRow.approval_required).join(RunRow, RunRow.job_id == JobRow.id).where(
             RunRow.terminal.is_(True), JobRow.execution.is_not(None),
         ))
-        for value in executions:
+        for value, approval_required in executions:
             run = ExecutionMetadata.model_validate(value)
             status = run.execution_status
             if status != "running":
                 setattr(result, status, getattr(result, status) + 1)
-            if run.completed_at is not None:
+            # Time spent waiting for a person says nothing about the speed of research.
+            if run.completed_at is not None and not approval_required:
                 seconds.append((run.completed_at - run.started_at).total_seconds())
             result.search_attempts += run.search_count
             result.extraction_attempts += run.extraction_count

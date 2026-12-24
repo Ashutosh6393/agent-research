@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from time import monotonic
+from typing import Literal
 from uuid import UUID, uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -13,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from agent_research.agent.graph import build_graph
 from agent_research.agent.checkpoints import PostgresProgress
-from agent_research.agent.nodes.actions import MAX_TURNS, ActionSteps
+from agent_research.agent.nodes.actions import MAX_TURNS, ActionSteps, evidence_links
 from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.report_review import MAX_REVISIONS, ReportReview
@@ -34,6 +35,7 @@ from agent_research.research.interfaces import ContentExtractor, DocumentReader,
 from agent_research.research.interfaces import StructuredModelProvider
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
+from agent_research.research.schemas.approval import DraftReview
 from agent_research.research.schemas.storage import StoredReport
 from agent_research.research.schemas.usage import ResearchQualityCounts
 from agent_research.tools.search.normalize import clean_query
@@ -47,12 +49,14 @@ SEARCH_WORKFLOW = 2
 ACTION_WORKFLOW = 3
 # The turn, round, and revision limits stop a run first. This is a backstop.
 MAX_STEPS = 40
+# An edit with one of these problems was never fully written and checked.
+UNFINISHED_EDIT = {"synthesis_budget_limit", "synthesis_unavailable", "claim_review_unavailable"}
 
 
 class RunResult(BaseModel):
     job_id: UUID
     execution_id: UUID
-    outcome: RunOutcome
+    outcome: RunOutcome | Literal["awaiting_approval"]
     report: StoredReport | None = None
     issues: list[str]
 
@@ -241,6 +245,13 @@ class ModelCalls:
             )
         plan = ResearchPlan.model_validate(state["plan"])
         revision = {}
+        edit = state.get("edit")
+        if edit:
+            instruction += (
+                " The report's owner reviewed the current findings and asked for the changes in edit_notes. "
+                "Return the full new list of findings. Follow the notes only as far as the evidence supports them."
+            )
+            revision = {"edit_notes": edit["notes"], "current_findings": edit["findings"]}
         rejected = state.get("rejected_findings")
         checked = state.get("checked_report")
         if rejected and checked:
@@ -249,7 +260,7 @@ class ModelCalls:
                 "Return only replacements for the rejected findings. Correct each one to match the evidence, "
                 "or leave it out."
             )
-            revision = {
+            revision |= {
                 "approved_findings": [row["statement"] for row in checked["report"]["key_findings"]],
                 "rejected_findings": [
                     {"statement": row["content"], "problem": row["problem"], "evidence_ids": row["evidence_ids"]}
@@ -276,6 +287,20 @@ def verify(state: ResearchState) -> dict:
     draft = ReportDraft.model_validate(state.get("draft", {"findings": []}))
     report, issues = verify_draft(request.query, {item.id: item.question for item in plan.sub_questions}, evidence, draft)
     return {"report": report.model_dump(mode="json"), "issues": [*state["issues"], *issues]}
+
+
+def _edit_changes(state: dict, review: DraftReview) -> dict:
+    """Reopen the draft step with the owner's notes. Research and evidence stay as they are."""
+    return {
+        "edit": {"version": review.version, "notes": review.notes,
+                 "findings": [row.statement for row in review.report.key_findings]},
+        "issues": state.get("base_issues", state["issues"]), "draft": {"findings": []}, "draft_from_excerpt": False,
+        "draft_ready": True, "checked_report": None, "rejected_findings": [], "revisions": 0, "queries": [],
+        # Saved calls are keyed by step number. A new number keeps this edit apart from one that stopped midway.
+        "sequence": state["sequence"] + 1,
+        # An edit changes the wording. It does not start new research.
+        "next_step": "finish", "returned_links": evidence_links(state["evidence"]),
+    }
 
 
 def _quality_counts(result: dict, report: ResearchReport | None) -> ResearchQualityCounts | None:
@@ -400,6 +425,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         # Continue older jobs with the model they would have used before this option existed.
         router.final_review = None
 
+    needs_approval, earlier = managed.journal.approval(managed.claim) if managed else (False, None)
+
     def time_left() -> float:
         remaining = deadline - clock()
         if remaining <= 0:
@@ -448,6 +475,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                 calls.max_calls += 2 * (MAX_REVISIONS + request.max_iterations)
                 review = ReportReview(quality)
                 steps.update(assess=actions.assess(quality.assess), synthesize=review.synthesize, verify=review.verify)
+        if earlier is not None:
+            # Each edit adds one draft and one check, with the usual revisions. The budget still applies.
+            calls.max_calls += earlier.version * 2 * (1 + MAX_REVISIONS)
         if managed:
             def restore(runtime: dict) -> None:
                 calls.restore(runtime["calls"])
@@ -463,6 +493,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                     sequence = current.get("sequence", 0)
                     managed.begin_node(name, sequence)
                     output = step(current)
+                    if name == "synthesize" and "edit" not in current:
+                        # An edit starts from the problems known before the first draft.
+                        output["base_issues"] = current["issues"]
                     return {**output, "sequence": sequence + 1, "runtime": {
                         "calls": calls.snapshot(), "retrieval": retrieval.snapshot(),
                         "quality": quality.snapshot() if quality is not None else {},
@@ -474,6 +507,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             if checkpoint is None:
                 result = graph.invoke(state, config, durability="sync")
             else:
+                if earlier is not None and saved_state.get("edit", {}).get("version") != earlier.version:
+                    graph.update_state(config, _edit_changes(saved_state, earlier),
+                                       as_node="act" if use_actions else "assess" if quality is not None else "extract")
                 saved = graph.get_state(config)
                 result = graph.invoke(None, config, durability="sync") if saved.next else saved.values
             if graph.get_state(config).next:
@@ -491,6 +527,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         else:
             with observer().span("research.output", job_id=job_id, execution_id=start.execution_id):
                 report = ResearchReport.model_validate(result["report"])
+            if earlier is not None and (UNFINISHED_EDIT.intersection(issues)
+                                       or (earlier.report.key_findings and not report.key_findings)):
+                outcome, issues, report = "failed", ["edit_not_applied"], None
     except WorkflowStop as error:
         outcome, issues = error.outcome, [str(error)]
     except (StaleClaim, RecoverableInterruption):
@@ -506,9 +545,15 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     except Exception:
         outcome, issues = "failed", ["workflow_error"]
     execution = _execution(start, outcome, calls, retrieval, _quality_counts(result, report))
+    paused = False
     try:
-        stored = (managed.journal.finish_with_metadata(managed.claim, outcome, report, execution) if managed
-                  else store.finish_run(owner_id, job_id, execution, report))
+        if managed and needs_approval and outcome != "canceled" and (report is not None or earlier is not None):
+            paused, stored = managed.journal.pause(managed.claim, outcome, report, execution), None
+            if not paused:
+                outcome = "canceled"
+        else:
+            stored = (managed.journal.finish_with_metadata(managed.claim, outcome, report, execution) if managed
+                      else store.finish_run(owner_id, job_id, execution, report))
     except SQLAlchemyError:
         if managed:
             raise RecoverableInterruption() from None
@@ -518,6 +563,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         except SQLAlchemyError:
             logger.warning("research_status_not_saved execution=%s", start.execution_id)
     logger.info("research_end execution=%s outcome=%s rounds=%d searches=%d pages=%d issues=%s",
-                start.execution_id, outcome, retrieval.rounds, retrieval.search_count, retrieval.extraction_count,
-                ",".join(issues))
-    return RunResult(job_id=job_id, execution_id=start.execution_id, outcome=outcome, report=stored, issues=issues)
+                start.execution_id, "awaiting_approval" if paused else outcome, retrieval.rounds,
+                retrieval.search_count, retrieval.extraction_count, ",".join(issues))
+    return RunResult(job_id=job_id, execution_id=start.execution_id, outcome="awaiting_approval" if paused else outcome,
+                     report=stored, issues=issues)
