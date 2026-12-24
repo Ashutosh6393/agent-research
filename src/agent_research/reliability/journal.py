@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from agent_research.agent.state import JsonRecord
 from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunAttemptRow, RunRow, RunStepRow
 from agent_research.db.models.research import UserRow
-from agent_research.observability.runtime import TraceLink, observer
+from agent_research.observability.runtime import Observer, TraceLink, observer
 from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import ExecutionMetadata, ModelUsage, ResearchReport, ResearchRequest
 from agent_research.research.schemas.approval import Decision, DraftReview
@@ -90,6 +91,25 @@ class ExecutionJournal:
     def __init__(self, store: ResearchStore):
         self.store = store
 
+    @contextmanager
+    def _recorded(self) -> Iterator[Session]:
+        """Commit first. Then log and trace what was saved, so nothing is reported twice or too early."""
+        with self.store.sessions.begin() as session:
+            yield session
+        for name, link, details in session.info.pop("notices", ()):
+            if name == "research.decision":
+                logger.info("report_decision execution=%s version=%d decision=%s waited_seconds=%d",
+                            details["execution_id"], details["draft_version"], details["decision"],
+                            details["waited_seconds"])
+            parent = Observer.restore_link(link)
+            with observer().span(name, parent=parent, root=parent is None, **details):
+                pass
+
+    @staticmethod
+    def _notice(session: Session, name: str, row: RunRow, **details: object) -> None:
+        session.info.setdefault("notices", []).append(
+            (name, row.trace_context, {"job_id": row.job_id, "execution_id": row.id, **details}))
+
     @staticmethod
     def _submitted(session: Session, owner: UUID, key: str, request: ResearchRequest, *, approval: bool = False,
                    recipient: str | None = None) -> UUID | None:
@@ -158,7 +178,7 @@ class ExecutionJournal:
         if lease <= timedelta(0):
             raise ValueError("Claim lease must be positive")
         while True:
-            with observer().span("db.claim"), self.store.sessions.begin() as session:
+            with observer().span("db.claim"), self._recorded() as session:
                 now = _db_time(session)
                 row = session.scalar(select(RunRow).where(
                     RunRow.terminal.is_(False),
@@ -177,7 +197,7 @@ class ExecutionJournal:
     def claim(self, owner: UUID, job: UUID, *, lease: timedelta = timedelta(seconds=30)) -> RunClaim | None:
         if lease <= timedelta(0):
             raise ValueError("Claim lease must be positive")
-        with self.store.sessions.begin() as session:
+        with self._recorded() as session:
             row = self._row(session, owner, job)
             now = _db_time(session)
             return self._claim_row(session, row, now, lease)
@@ -245,7 +265,7 @@ class ExecutionJournal:
         self._check(session, claim)
 
     def cancel(self, owner: UUID, job: UUID) -> None:
-        with self.store.sessions.begin() as session:
+        with self._recorded() as session:
             row = self._row(session, owner, job)
             if row.waiting:
                 self._decided(session, row, "cancel")
@@ -366,8 +386,10 @@ class ExecutionJournal:
         review = self._latest_review(session, row)
         if review is None or review.decision is not None:
             raise ValueError("The run has no open draft")
-        review.decision, review.notes, review.decided_at = decision, notes, _db_time(session)
-        logger.info("report_decision execution=%s version=%d decision=%s", row.id, review.version, decision)
+        now = _db_time(session)
+        review.decision, review.notes, review.decided_at = decision, notes, now
+        self._notice(session, "research.decision", row, draft_version=review.version, decision=decision,
+                     waited_seconds=max(0, int((now - review.created_at).total_seconds())))
         return review
 
     def _expire(self, session: Session, row: RunRow, repo: ResearchRepository, now: datetime) -> bool:
@@ -394,8 +416,10 @@ class ExecutionJournal:
             execution = execution.model_copy(update={"quality_counts": saved.quality_counts if saved else None})
         else:
             raise ValueError("There is no draft to review")
+        version = previous.version + 1 if previous else 1
+        self._notice(session, "research.pause", row, draft_version=version)
         session.add(ReviewRow(
-            run_id=row.id, version=previous.version + 1 if previous else 1, payload=payload, outcome=outcome,
+            run_id=row.id, version=version, payload=payload, outcome=outcome,
             edits_applied=report is not None if previous else None, created_at=now, expires_at=now + APPROVAL_WAIT,
         ))
         row.waiting, row.lease_until = True, None
@@ -405,7 +429,7 @@ class ExecutionJournal:
     def pause(self, claim: RunClaim, status: Terminal | None, report: ResearchReport | None,
               metadata: ExecutionMetadata) -> bool:
         """Save a draft and give up the claim in one step. Without a report, offer the earlier draft again."""
-        with observer().span("db.finish"), self.store.sessions.begin() as session:
+        with observer().span("db.finish"), self._recorded() as session:
             row, now = self._check(session, claim)
             repo = ResearchRepository(session, claim.owner_id, claim.job_id, lock=True)
             if row.cancel_requested:
@@ -428,7 +452,7 @@ class ExecutionJournal:
             return _read_review(review) if review is not None else None
 
     def decide(self, owner: UUID, job: UUID, version: int, decision: Decision, notes: str | None = None) -> None:
-        with self.store.sessions.begin() as session:
+        with self._recorded() as session:
             problem = self._decide(session, self._row(session, owner, job), version, decision, notes)
         # An expired wait is saved first, then reported.
         if problem is not None:

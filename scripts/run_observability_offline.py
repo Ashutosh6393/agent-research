@@ -1,4 +1,4 @@
-"""Trace a fixed rail job across a local worker restart."""
+"""Trace a fixed job across a local worker restart, or through approval and one local send."""
 
 import argparse
 import json
@@ -17,16 +17,69 @@ from agent_research.main import create_app
 from agent_research.observability.langfuse import LangfuseSink
 from agent_research.observability.metrics import read_research_metrics
 from agent_research.observability.runtime import Observer
+from agent_research.reliability.journal import ExecutionJournal, RecoverableInterruption
 from agent_research.research.services.store import ResearchStore
+from agent_research.tools.delivery import LocalOutbox
+from agent_research.workers.delivery import DeliveryWorker
 from agent_research.workers.postgres import PostgresResearchWorker
+from scripts.record_workflow_baseline import HEADERS, local_app, temporary_store
 from scripts.run_recovery_offline import local_url
 from scripts.run_research_offline import ROOT, fixed_rail_providers
+
+READER = "reader@example.com"
+
+
+def approval_restart() -> None:
+    """Stop a worker right after it saves a draft. Then approve, send once, and count the trace records."""
+    recorder, outbox = Observer.offline(), LocalOutbox()
+
+    def allowed(_owner: UUID, recipient: str) -> bool:
+        return recipient == READER
+
+    class StoppingJournal(ExecutionJournal):
+        def pause(self, *args, **kwargs) -> bool:
+            super().pause(*args, **kwargs)
+            raise RecoverableInterruption()
+
+    with temporary_store(local_url()) as (store, owner):
+        app = local_app(store, owner)
+        app.state.observer, app.state.recipient_allowed = recorder, allowed
+        model, search, extractor, _ = fixed_rail_providers()
+
+        def new_worker() -> PostgresResearchWorker:
+            return PostgresResearchWorker(store, model=model, search=search, extractor=extractor, observer=recorder)
+
+        with TestClient(app) as api:
+            reply = api.post("/api/v1/research", headers={**HEADERS, "Idempotency-Key": "approval-trace"},
+                             json={"query": "What does the rail notice confirm?", "deliver_to": READER})
+            reply.raise_for_status()
+            path = f"/api/v1/research/{reply.json()['job_id']}"
+            stopped = new_worker()
+            stopped.queue.journal = StoppingJournal(store)
+            stopped.run_once()
+            new_worker().run_once()
+            for _ in range(2):
+                api.post(f"{path}/review", headers=HEADERS, json={"draft_version": 1, "decision": "approve"})
+        delivery = DeliveryWorker(store, sender=outbox, recipient_allowed=allowed, observer=recorder)
+        while delivery.run_once():
+            pass
+        metrics = read_research_metrics(store.sessions)
+    names = ("research.submit", "research.pause", "research.decision", "research.delivery")
+    spans = [span for span in recorder.spans() if span.name in names]
+    print(json.dumps({
+        "traces": len({span.context.trace_id for span in spans}),
+        **{name: sum(span.name == name for span in spans) for name in names},
+        "decisions_approved": metrics.decisions_approved, "deliveries_sent": metrics.deliveries_sent,
+        "messages": len(outbox.sent), "known_cost_usd": metrics.known_cost_usd,
+    }, indent=2))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=["rail-restart"], required=True)
-    parser.parse_args()
+    parser.add_argument("--case", choices=["rail-restart", "approval-restart"], required=True)
+    if parser.parse_args().case == "approval-restart":
+        approval_restart()
+        return
     url = local_url()
     schema = f"phase7_demo_{uuid4().hex}"
     admin = create_engine(url, hide_parameters=True)

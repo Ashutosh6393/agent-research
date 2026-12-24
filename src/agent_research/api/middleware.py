@@ -39,7 +39,8 @@ async def identify_request(request: Request, call_next):
         except Exception:
             response = error_response(request, 500, "internal_error", "The request could not be completed.")
         route = getattr(request.scope.get("route"), "path", "other")
-        span.set(route=route, status_code=response.status_code)
+        span.set(route=route, status_code=response.status_code,
+                 job_id=request.scope.get("path_params", {}).get("job_id"))
     response.headers["X-Request-ID"] = request_id
     request_log.info("request_completed", extra={
         "request_id": request_id, "method": request.method, "status_code": response.status_code,

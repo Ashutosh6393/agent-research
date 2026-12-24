@@ -99,7 +99,9 @@ Run the offline trace demo with the same database.
 uv run --offline --locked python -m scripts.run_observability_offline --case rail-restart
 ```
 
-It prints one trace ID, two worker claims, one search, and the known cost. OpenTelemetry keeps the demo records in memory. The demo uses a fake Langfuse receiver. App tracing is off by default. Set `AGENT_RESEARCH_OBSERVABILITY_MODE=offline` to enable local collection.
+Use `--case approval-restart` to follow one approval and one local send in the same trace.
+
+The `rail-restart` case prints one trace ID, two worker claims, one search, and the known cost. OpenTelemetry keeps the demo records in memory. The demo uses a fake Langfuse receiver. App tracing is off by default. Set `AGENT_RESEARCH_OBSERVABILITY_MODE=offline` to enable local collection.
 
 ## Check research quality offline
 

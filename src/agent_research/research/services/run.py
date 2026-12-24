@@ -443,6 +443,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                           strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
 
+    progress = {"actions": len(saved_state.get("actions", [])), "revisions": saved_state.get("revisions", 0)}
+
     def check_access() -> None:
         if not documents_allowed(documents, owner_id, retrieval.source_by_content.values()):
             raise WorkflowStop("source_access_denied")
@@ -510,6 +512,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                     if name == "synthesize" and "edit" not in current:
                         # An edit starts from the problems known before the first draft.
                         output["base_issues"] = current["issues"]
+                    progress["actions"] = len(output.get("actions", current.get("actions", [])))
+                    progress["revisions"] = output.get("revisions", current.get("revisions", 0))
                     return {**output, "sequence": sequence + 1, "runtime": {
                         "calls": calls.snapshot(), "retrieval": retrieval.snapshot(),
                         "quality": quality.snapshot() if quality is not None else {},
@@ -522,6 +526,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                 result = graph.invoke(state, config, durability="sync")
             else:
                 if earlier is not None and saved_state.get("edit", {}).get("version") != earlier.version:
+                    progress["revisions"] = 0
                     graph.update_state(config, _edit_changes(saved_state, earlier),
                                        as_node="act" if use_actions else "assess" if quality is not None else "extract")
                 saved = graph.get_state(config)
@@ -560,6 +565,11 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     except Exception:
         outcome, issues = "failed", ["workflow_error"]
     execution = _execution(start, outcome, calls, retrieval, _quality_counts(result, report))
+    if managed and use_actions:
+        # Each edit starts its own revisions. Earlier ones were saved with the draft.
+        execution = execution.model_copy(update={
+            "action_count": progress["actions"],
+            "revision_count": (start.revision_count or 0) + progress["revisions"]})
     paused = False
     try:
         if managed and needs_approval and outcome != "canceled" and (report is not None or earlier is not None):

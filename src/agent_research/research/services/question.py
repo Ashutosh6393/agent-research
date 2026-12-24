@@ -2,6 +2,7 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from agent_research.llm.router import ModelRouter, RouteEvent
 from agent_research.reliability.budget import RunBudget
@@ -33,20 +34,35 @@ INSTRUCTION = (
 )
 
 
-class BudgetTooLow(ValueError):
-    pass
-
-
-class QuestionDeclined(ValueError):
-    pass
-
-
 @dataclass
 class QuestionResult:
     """An empty answer means the question goes to research."""
 
     answer: str | None = None
     attempts: list[PriorAttempt] = field(default_factory=list)
+
+    @property
+    def costs(self) -> list[Decimal | None]:
+        """The cost of each call. None means the provider did not report one."""
+        return [item.usage.cost_usd if item.usage is not None else None for item in self.attempts]
+
+
+class QuestionStopped(ValueError):
+    """The question got no answer and no job. Its calls may still have cost something."""
+
+    route: str
+
+    def __init__(self, result: QuestionResult):
+        super().__init__(self.route)
+        self.result = result
+
+
+class BudgetTooLow(QuestionStopped):
+    route = "budget_too_low"
+
+
+class QuestionDeclined(QuestionStopped):
+    route = "declined"
 
 
 def needs_research(request: ResearchRequest) -> bool:
@@ -76,6 +92,9 @@ def answer_question(router: ModelRouter, request: ResearchRequest) -> QuestionRe
         current = attempts[usage.attempt]
         attempts[usage.attempt] = PriorAttempt(current.provider, current.reserved, usage)
 
+    def result() -> QuestionResult:
+        return QuestionResult(answer, [attempts[key] for key in sorted(attempts)])
+
     answer, outcome = None, "research"
     try:
         reply, _ = router.route(task, QuestionReply, deadline=router.retry.clock() + ANSWER_SECONDS, budget=budget,
@@ -86,11 +105,11 @@ def answer_question(router: ModelRouter, request: ResearchRequest) -> QuestionRe
     except ProviderFailure as error:
         outcome = error.code.value
         if error.code == FailureCode.REFUSAL:
-            raise QuestionDeclined() from None
+            raise QuestionDeclined(result()) from None
     finally:
         logger.info("question_routed outcome=%s attempts=%d", outcome, len(attempts))
     if answer is None:
         price = router.primary.estimate(task, ANSWER_TOKENS)
         if price is not None and request.max_budget_usd - budget.reserved < price:
-            raise BudgetTooLow()
-    return QuestionResult(answer, [attempts[key] for key in sorted(attempts)])
+            raise BudgetTooLow(result())
+    return result()

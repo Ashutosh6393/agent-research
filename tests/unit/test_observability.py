@@ -56,3 +56,19 @@ def test_langfuse_adapter_emits_only_checked_generation_fields(caplog):
     ModelRecorder(LangfuseSink(broken)).record({"provider": "openai", "attempt": 1})
     assert "model_observation_sink_failed" in caplog.text
     assert "private collector error" not in caplog.text
+
+
+def test_decision_records_accept_only_listed_values():
+    from agent_research.observability.runtime import Observer
+
+    observer = Observer.offline()
+    with observer.span("research.decision", decision="approve", draft_version=2, waited_seconds=604_800,
+                       notes="private note", recipient="private@example.com", route_choice="direct"):
+        pass
+    with observer.span("research.decision", decision="private note", draft_version="private", waited_seconds=-1,
+                       route_choice="private answer"):
+        pass
+    listed, other = observer.spans()
+    assert listed.attributes == {"decision": "approve", "draft_version": 2, "waited_seconds": 604_800,
+                                 "route_choice": "direct"}
+    assert other.attributes == {}

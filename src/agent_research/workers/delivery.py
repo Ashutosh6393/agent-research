@@ -10,6 +10,7 @@ from sqlalchemy import and_, func, or_, select
 
 from agent_research.db.models.recovery import DeliveryRow, RunRow
 from agent_research.guardrails.access import documents_allowed
+from agent_research.observability.runtime import OFF, Observer
 from agent_research.research.interfaces import DocumentReader
 from agent_research.research.schemas import ResearchReport, Source
 from agent_research.research.services.store import ResearchStore
@@ -29,6 +30,7 @@ class ClaimedDelivery:
     report_version: int
     recipient: str
     interrupted: bool
+    trace_context: dict | None
 
 
 def message_body(report: ResearchReport, sources: list[Source]) -> str:
@@ -42,16 +44,22 @@ def message_body(report: ResearchReport, sources: list[Source]) -> str:
 
 class DeliveryWorker:
     def __init__(self, store: ResearchStore, *, sender: ReportSender, recipient_allowed: RecipientRule,
-                 documents: DocumentReader | None = None):
+                 documents: DocumentReader | None = None, observer: Observer = OFF):
         self.store, self.sender, self.recipient_allowed = store, sender, recipient_allowed
-        self.documents = documents
+        self.documents, self.observer = documents, observer
 
     def run_once(self) -> bool:
         claim = self._claim()
         if claim is None:
             return False
-        result, receipt = self._settle(claim) if claim.interrupted else self._send(claim)
-        self._save(claim, result, receipt)
+        parent = Observer.restore_link(claim.trace_context)
+        with self.observer.activate(), self.observer.span(
+            "research.delivery", parent=parent, root=parent is None, job_id=claim.job_id, execution_id=claim.run_id,
+            resumed=claim.interrupted,
+        ) as span:
+            result, receipt = self._settle(claim) if claim.interrupted else self._send(claim)
+            self._save(claim, result, receipt)
+            span.set(outcome=result)
         return True
 
     def _claim(self) -> ClaimedDelivery | None:
@@ -66,7 +74,8 @@ class DeliveryWorker:
             interrupted = row.status == "sending"
             row.status, row.lease_until, row.updated_at = "sending", now + SEND_LEASE, now
             run = session.get_one(RunRow, row.run_id)
-            return ClaimedDelivery(run.id, run.owner_id, run.job_id, row.report_version, row.recipient, interrupted)
+            return ClaimedDelivery(run.id, run.owner_id, run.job_id, row.report_version, row.recipient, interrupted,
+                                   run.trace_context)
 
     def _send(self, claim: ClaimedDelivery) -> tuple[Result, str | None]:
         try:

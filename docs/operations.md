@@ -47,6 +47,8 @@ For OpenTelemetry export, set `AGENT_RESEARCH_OBSERVABILITY_MODE=otlp` and `AGEN
 
 To export model metadata to an approved Langfuse server, also set its base URL and both Langfuse keys. The SDK gets checked fields such as model name and token counts. Prompts and replies stay out of the export.
 
+A job's trace also shows each pause, decision, and send, with the seconds waited. It never holds edit notes, recipients, or report text. The measurements count open waits, decisions, deliveries by status, research actions, and revisions from saved rows, so a restart does not count them twice. Watch `deliveries_held`, because a person must settle each one. Counts of direct answers and their cost (`agent_research.questions`, `agent_research.question_cost_usd`) live in the API process and restart from zero with it. A tracing problem writes `trace_record_failed` to the log and leaves jobs alone.
+
 ## Check Keycloak sign-in locally
 
 Start a local Keycloak dev instance on loopback and create a test realm and user. Add `agent-research-api` to the access token's audience (the API it can call). Configure the login client so it adds that audience only to access tokens. See the [Keycloak Docker guide](https://www.keycloak.org/getting-started/getting-started-docker) and [audience settings](https://www.keycloak.org/docs/latest/server_admin/index.html#_audience).

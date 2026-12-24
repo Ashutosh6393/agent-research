@@ -3,10 +3,10 @@ from decimal import Decimal
 
 from opentelemetry.metrics import Observation
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from agent_research.db.models.recovery import RunAttemptRow, RunRow
+from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunAttemptRow, RunRow
 from agent_research.db.models.research import JobRow
 from agent_research.research.schemas import ExecutionMetadata, ModelUsage
 
@@ -45,7 +45,41 @@ class ResearchMetrics(BaseModel):
     valid_citations: int = 0
     checked_citations: int = 0
     unsupported_findings: int = 0
+    research_actions: int = 0
+    report_revisions: int = 0
+    waiting_for_approval: int = 0
+    average_wait_seconds: float | None = None
+    decisions_approved: int = 0
+    decisions_edits: int = 0
+    decisions_rejected: int = 0
+    decisions_canceled: int = 0
+    decisions_expired: int = 0
+    deliveries_pending: int = 0
+    deliveries_sending: int = 0
+    deliveries_sent: int = 0
+    deliveries_failed: int = 0
+    deliveries_held: int = 0
+    deliveries_canceled: int = 0
     by_provider: dict[str, ProviderMetrics] = Field(default_factory=dict)
+
+
+DECISION_FIELDS = {"approve": "decisions_approved", "request_edits": "decisions_edits", "reject": "decisions_rejected",
+                   "cancel": "decisions_canceled", "expire": "decisions_expired"}
+
+
+def _count_reviews(session: Session, result: ResearchMetrics) -> None:
+    waited, decided = 0.0, 0
+    for decision, count, seconds in session.execute(select(
+        ReviewRow.decision, func.count(), func.sum(func.extract("epoch", ReviewRow.decided_at - ReviewRow.created_at)),
+    ).group_by(ReviewRow.decision)):
+        if decision is None:
+            result.waiting_for_approval = count
+        else:
+            setattr(result, DECISION_FIELDS[decision], count)
+            waited, decided = waited + float(seconds), decided + count
+    result.average_wait_seconds = waited / decided if decided else None
+    for status, count in session.execute(select(DeliveryRow.status, func.count()).group_by(DeliveryRow.status)):
+        setattr(result, f"deliveries_{status}", count)
 
 
 def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
@@ -68,6 +102,8 @@ def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
             result.search_attempts += run.search_count
             result.extraction_attempts += run.extraction_count
             result.retry_count += run.retry_count
+            result.research_actions += run.action_count or 0
+            result.report_revisions += run.revision_count or 0
             result.fallback_count += run.fallback_count
             result.search_successes += run.search_successes or 0
             result.extraction_successes += run.extraction_successes or 0
@@ -97,6 +133,7 @@ def read_research_metrics(sessions: sessionmaker[Session]) -> ResearchMetrics:
             if usage is not None:
                 result.known_input_tokens += usage.input_tokens or 0
                 result.known_output_tokens += usage.output_tokens or 0
+        _count_reviews(session, result)
     result.known_cost_usd = format(known_cost.normalize(), "f")
     for label, bucket in result.by_provider.items():
         bucket.known_cost_usd = format(provider_costs[label].normalize(), "f")

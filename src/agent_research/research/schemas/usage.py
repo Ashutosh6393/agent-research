@@ -28,6 +28,9 @@ class ExecutionMetadata(ResearchData):
     quality_counts: ResearchQualityCounts | None = None
     retry_count: Count = 0
     fallback_count: Count = 0
+    # Only the action workflow sets these. Other records keep the form they had before.
+    action_count: Count | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_count: Count | None = Field(default=None, exclude_if=lambda value: value is None)
     model_versions: dict[NonBlank, NonBlank] = Field(default_factory=dict)
     execution_status: Literal["running", "awaiting_approval", "completed", "partial", "timed_out", "failed",
                               "canceled", "rejected", "expired"]

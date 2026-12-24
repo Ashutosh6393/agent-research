@@ -96,6 +96,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Outside calls go through the wrappers.** In a worker run, use the `Replay*` classes and the shared budget. Retries and fallbacks count against the same job budget.
 - **Never resend blindly.** After an unclear send, look up the recorded result. Without one, the delivery is `held` for a person.
 - **Waiting is not working.** `resume_seconds` holds the working time left during a pause. Decisions lock the run row, so the first one wins.
+- **Report after saving.** Journal changes that people watch go through `_recorded` and `_notice`, which log and trace only after the commit. New trace names and values must be listed in `observability/runtime.py`.
 - **Limits only go down.** The caps are 3 rounds, 15 searches, 30 pages, 180 seconds, and $0.50. Settings can lower them.
 - **Spend before a job exists still counts.** A routing call is saved with the job as a `question:model:N` attempt, and the worker starts with that amount held.
 - **Internal documents are test-only.** The production worker and API pass no document reader. A real source needs its own approval.
