@@ -41,7 +41,7 @@ Owner = Annotated[UUID, Depends(_caller)]
 Store = Annotated[ResearchStore, Depends(_store)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 JobStatus = Literal["queued", "running", "completed", "partial", "failed", "timed_out", "canceled"]
-STAGE_PROGRESS = {"plan": 10, "search": 30, "extract": 50, "assess": 65, "synthesize": 80, "verify": 95}
+STAGE_PROGRESS = {"plan": 10, "act": 40, "search": 30, "extract": 50, "assess": 65, "synthesize": 80, "verify": 95}
 STATUS_ERRORS = {"failed": "research_failed", "timed_out": "research_timed_out"}
 
 
@@ -139,9 +139,10 @@ def report(job_id: UUID, owner: Owner, store: Store):
         cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
         return {
             "report": current,
-            "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url"})
+            "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
                         for item in store.list_sources(owner, job_id)
-                        if item.source_id in used_sources and clean_url(str(item.canonical_url)) is not None],
+                        if item.source_id in used_sources
+                        and (item.details is not None or clean_url(str(item.canonical_url)) is not None)],
             "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
                           for item in store.list_evidence(owner, job_id) if item.evidence_id in cited],
             "execution_metadata": job.execution,

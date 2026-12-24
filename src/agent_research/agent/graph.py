@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Hashable, Mapping
+from functools import partial
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -17,17 +18,37 @@ def build_graph(steps: Mapping[str, Callable[[ResearchState], dict[str, Any]]], 
     for name, step in steps.items():
         graph.add_node(name, _logged_step(name, step, clock))
     graph.add_edge(START, "plan")
+    if "act" in steps:
+        reviewed = "assess" in steps
+        graph.add_edge("plan", "act")
+        after_act: dict[Hashable, str] = {"act": "act", "synthesize": "synthesize", "verify": "verify"}
+        targets = {**after_act, "assess": "assess"} if reviewed else after_act
+        graph.add_conditional_edges("act", partial(_next_action_step, reviewed=reviewed), targets)
+        if reviewed:
+            graph.add_conditional_edges("assess", partial(_next_action_step, reviewed=False), after_act)
+    else:
+        _add_search_steps(graph, reviewed="assess" in steps)
+    graph.add_edge("synthesize", "verify")
+    graph.add_edge("verify", END)
+    return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
+
+
+def _add_search_steps(graph: StateGraph, *, reviewed: bool) -> None:
     graph.add_edge("plan", "search")
     graph.add_edge("search", "extract")
-    if "assess" in steps:
+    if reviewed:
         graph.add_edge("extract", "assess")
         graph.add_conditional_edges("assess", _next_quality_step,
                                     {"search": "search", "synthesize": "synthesize", "verify": "verify"})
     else:
         graph.add_conditional_edges("extract", _evidence_route, {"synthesize": "synthesize", "verify": "verify"})
-    graph.add_edge("synthesize", "verify")
-    graph.add_edge("verify", END)
-    return graph.compile(checkpointer=checkpointer, interrupt_before=interrupt_before)
+
+
+def _next_action_step(state: ResearchState, *, reviewed: bool) -> str:
+    step = state.get("next_step", "finish")
+    if step == "act":
+        return "act"
+    return "assess" if step == "review" and reviewed else _evidence_route(state)
 
 
 def _evidence_route(state: ResearchState) -> str:

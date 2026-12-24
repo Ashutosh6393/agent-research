@@ -10,9 +10,10 @@ from pydantic import BaseModel, ValidationError
 from agent_research.agent.state import JsonRecord, WorkflowStop
 from agent_research.observability.model_calls import observe_model
 from agent_research.observability.runtime import observer
-from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
+from agent_research.research.interfaces import ContentExtractor, DocumentReader, SearchProvider, StructuredModelProvider
 from agent_research.research.repositories import ResearchRepository
 from agent_research.research.schemas import Evidence, ModelUsage, ResearchPlan, SearchResult, Source
+from agent_research.research.schemas.documents import DocumentInfo, DocumentText
 from agent_research.research.schemas.planning import PlannedQuery
 from agent_research.research.schemas.storage import StoredPlan, StoredSearch
 from agent_research.research.services.store import ResearchStore
@@ -108,6 +109,21 @@ class ReplayExtractor:
             return source.model_dump(mode="json")
 
         return Source.model_validate(self.effects.read_tool("page", send))
+
+
+class ReplayDocuments:
+    def __init__(self, effects: RunEffects, client: DocumentReader):
+        self.effects = effects
+        self.client = client
+
+    def list_documents(self, owner_id: UUID) -> list[DocumentInfo]:
+        # Access can change during a job, so the list is never replayed.
+        return self.client.list_documents(owner_id)
+
+    def read_document(self, owner_id: UUID, document_id: str) -> DocumentText:
+        return DocumentText.model_validate(self.effects.read_tool(
+            "document", lambda: self.client.read_document(owner_id, document_id).model_dump(mode="json"),
+        ))
 
 
 class ReplayModel:

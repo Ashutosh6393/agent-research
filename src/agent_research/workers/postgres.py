@@ -5,7 +5,8 @@ from agent_research.observability.metrics import register_research_metrics
 from agent_research.observability.runtime import OFF, Observer
 from agent_research.reliability.effects import RunEffects
 from agent_research.reliability.journal import ExecutionJournal, RecoverableInterruption, RunClaim, StaleClaim
-from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
+from agent_research.research.interfaces import ContentExtractor, DocumentReader, SearchProvider
+from agent_research.research.interfaces import StructuredModelProvider
 from agent_research.research.services.run import run_research
 from agent_research.research.services.store import ResearchStore
 
@@ -22,13 +23,15 @@ class PostgresResearchWorker:
     def __init__(self, store: ResearchStore, *, search: SearchProvider, extractor: ContentExtractor,
                  model: StructuredModelProvider | None = None, router: ModelRouter | None = None,
                  quality_review: StructuredModelProvider | None = None, interrupt_before: list[str] | None = None,
-                 observer: Observer | None = None):
+                 observer: Observer | None = None, documents: DocumentReader | None = None,
+                 research_actions: bool | None = None):
         self.store = store
         self.queue = PostgresQueue(store)
         self.model, self.router = model, router
         self.search, self.extractor = search, extractor
         self.quality_review = quality_review
         self.interrupt_before = interrupt_before
+        self.documents, self.research_actions = documents, research_actions
         self.observer = observer or (Observer.offline() if store.settings and store.settings.observability_mode == "offline"
                                      else OFF)
         register_research_metrics(self.observer, store.sessions)
@@ -51,7 +54,8 @@ class PostgresResearchWorker:
                     result = run_research(claim.owner_id, claim.job_id, store=self.store, model=self.model,
                                           search=self.search, extractor=self.extractor, router=self.router,
                                           quality_review=self.quality_review, managed=effects,
-                                          interrupt_before=self.interrupt_before)
+                                          interrupt_before=self.interrupt_before,
+                                          documents=self.documents, research_actions=self.research_actions)
                     run.set(outcome=result.outcome)
             except (StaleClaim, RecoverableInterruption, SQLAlchemyError):
                 # The next worker can recover the run after this claim expires.

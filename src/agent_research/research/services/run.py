@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from agent_research.agent.graph import build_graph
 from agent_research.agent.checkpoints import PostgresProgress
+from agent_research.agent.nodes.actions import MAX_TURNS, ActionSteps
 from agent_research.agent.nodes.quality import ClaimReviews
 from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
 from agent_research.agent.nodes.retrieve import Retrieval
@@ -25,9 +26,11 @@ from agent_research.observability.runtime import observer
 from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.reliability.budget import RunBudget
 from agent_research.reliability.errors import FailureCode, ProviderFailure
-from agent_research.reliability.effects import ReplayExtractor, ReplayModel, ReplaySearch, ReplayStore, RunEffects
+from agent_research.reliability.effects import ReplayDocuments, ReplayExtractor, ReplayModel, ReplaySearch, ReplayStore
+from agent_research.reliability.effects import RunEffects
 from agent_research.reliability.journal import PriorAttempt, RecoverableInterruption, StaleClaim, UncertainAttempt
-from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
+from agent_research.research.interfaces import ContentExtractor, DocumentReader, SearchProvider
+from agent_research.research.interfaces import StructuredModelProvider
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
 from agent_research.research.schemas.storage import StoredReport
@@ -38,6 +41,9 @@ from agent_research.research.services.store import ResearchStore
 from agent_research.research.services.store import RunNotAvailable as RunNotAvailable
 
 logger = logging.getLogger(__name__)
+
+SEARCH_WORKFLOW = 2
+ACTION_WORKFLOW = 3
 
 
 class RunResult(BaseModel):
@@ -63,6 +69,7 @@ class ModelCalls:
         self.reserved = Decimal(0)
         self.attempts = 0
         self.max_calls = 2
+        self.rank_questions = False
         self.router = router
         self.router_budget = RunBudget(request.max_budget_usd) if router is not None else None
         self.physical_attempts = 0
@@ -205,7 +212,9 @@ class ModelCalls:
             "instruction": "Plan useful subquestions and search queries. "
                            "Give each explicitly requested example its own subquestion and named query. "
                            "Seek primary or authoritative sources such as official records, original studies, "
-                           "and recognized institutions. Keep at least one viable query per question.",
+                           "and recognized institutions. Keep at least one viable query per question."
+                           + (" Rank the subquestions by setting each priority to high, normal or low."
+                              if self.rank_questions else ""),
             "request": state["request"],
         })
         plan = self.reply(task, ResearchPlan)
@@ -292,9 +301,12 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                  clock: Callable[[], float] = monotonic,
                  quality_review: StructuredModelProvider | None = None, router: ModelRouter | None = None,
                  managed: RunEffects | None = None, interrupt_before: list[str] | None = None,
-                 search_strategy: SearchStrategy | None = None) -> RunResult:
+                 search_strategy: SearchStrategy | None = None, documents: DocumentReader | None = None,
+                 research_actions: bool | None = None) -> RunResult:
     if managed is not None and search_strategy is not None:
         raise ValueError("Benchmark search strategies require an independent job")
+    if research_actions and search_strategy is not None:
+        raise ValueError("Benchmark search strategies use the search workflow")
     job = store.get_job(owner_id, job_id)
     if job.request is None or job.status != ("running" if managed else "queued"):
         raise RunNotAvailable("job_not_available")
@@ -327,6 +339,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         remaining = (managed.claim.deadline - datetime.now(timezone.utc)).total_seconds()
         store = ReplayStore(managed)
         search, extractor = ReplaySearch(managed, search), ReplayExtractor(managed, extractor)
+        documents = ReplayDocuments(managed, documents) if documents is not None else None
         if router:
             def wrap_route(route: ModelRoute) -> ModelRoute:
                 return replace(route, client=ReplayModel(managed, route.client, route.provider, route.estimate))
@@ -356,6 +369,13 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
     legacy_workflow = checkpoint is not None and saved_state.get("format_version", 1) == 1
     if legacy_workflow and not saved_state.get("runtime", {}).get("quality"):
         quality_review = None
+    if checkpoint is not None:
+        # A job finishes on the workflow that created its progress, whatever the switch says now.
+        use_actions = saved_state.get("format_version") == ACTION_WORKFLOW
+    elif research_actions is None:
+        use_actions = bool(settings and settings.research_actions_enabled and search_strategy is None)
+    else:
+        use_actions = research_actions
     saved_calls = saved_state.get("runtime", {}).get("calls", {})
     if router is not None and checkpoint is not None and not saved_calls.get("final_review_route"):
         # Continue older jobs with the model they would have used before this option existed.
@@ -376,14 +396,17 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                           strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
     state: ResearchState = {
-        "format_version": 2, "job_id": str(job_id), "execution_id": str(start.execution_id),
+        "format_version": ACTION_WORKFLOW if use_actions else SEARCH_WORKFLOW,
+        "job_id": str(job_id), "execution_id": str(start.execution_id),
         "request": request.model_dump(mode="json"), "issues": [],
     }
     report = None
     result = {}
     try:
-        steps = {"plan": calls.plan, "search": retrieval.find, "extract": retrieval.read,
-                 "synthesize": calls.synthesize, "verify": verify}
+        steps: dict[str, Callable[[ResearchState], dict]] = {
+            "plan": calls.plan, "search": retrieval.find, "extract": retrieval.read,
+            "synthesize": calls.synthesize, "verify": verify,
+        }
         quality = None
         if quality_review is not None:
             # Plan, synthesis, final review, one review per round, and follow-ups between rounds.
@@ -391,8 +414,18 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             calls.final_review = router.final_review if router is not None else None
             quality = QualitySteps(quality_review, calls, retrieval,
                                    final_reviewer=calls.final_review.client if calls.final_review else None,
-                                   allow_follow_up=search_strategy in {None, "targeted"})
+                                   allow_follow_up=search_strategy in {None, "targeted"} and not use_actions)
             steps.update(assess=quality.assess, synthesize=quality.synthesize, verify=quality.verify)
+        if use_actions:
+            calls.rank_questions = True
+            # Plan, one choice per turn, and synthesis. A reviewer adds the final check and one review per round.
+            calls.max_calls = 2 + MAX_TURNS + (1 + request.max_iterations if quality is not None else 0)
+            actions = ActionSteps(calls, retrieval, documents, reviewer=quality_review,
+                                  final_reviewer=quality.final_reviewer if quality is not None else None)
+            del steps["search"], steps["extract"]
+            steps["act"] = actions.act
+            if quality is not None:
+                steps["assess"] = actions.assess(quality.assess)
         if managed:
             def restore(runtime: dict) -> None:
                 calls.restore(runtime["calls"])

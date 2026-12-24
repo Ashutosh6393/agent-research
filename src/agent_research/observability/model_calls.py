@@ -9,7 +9,7 @@ from .runtime import observer
 
 TEMPLATES = {
     "ResearchPlan": "plan/v1", "ReportDraft": "synthesis/v1", "EvidenceReview": "evidence-review/v1",
-    "ClaimReviews": "claim-review/v1", "FollowUp": "follow-up/v1",
+    "ClaimReviews": "claim-review/v1", "FollowUp": "follow-up/v1", "ActionProposal": "action/v1",
 }
 
 

@@ -2,11 +2,13 @@
 
 from decimal import Decimal
 from typing import Protocol
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from .schemas import ModelUsage, ResearchReport, ResearchRequest, SearchResult, Source
 from .schemas.common import NonBlank, ResearchData
+from .schemas.documents import DocumentInfo, DocumentText
 
 
 class ModelProvider(Protocol):
@@ -23,6 +25,13 @@ class SearchProvider(Protocol):
 
 class ContentExtractor(Protocol):
     def extract(self, result: SearchResult) -> Source: ...
+
+
+class DocumentReader(Protocol):
+    """Raise ToolDenied for a blocked read and ExtractionFailure for a failed one."""
+
+    def list_documents(self, owner_id: UUID) -> list[DocumentInfo]: ...
+    def read_document(self, owner_id: UUID, document_id: str) -> DocumentText: ...
 
 
 class BudgetManager(Protocol):

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from agent_research.agent.state import ResearchState, RunLimits, SearchHit, SearchStrategy
 from agent_research.guardrails.tools import ToolDenied, authorize_page, authorize_tool
@@ -342,6 +342,16 @@ class Retrieval:
             self.source_by_content.setdefault(content_key, source)
             changes.setdefault(content_key, set()).update(hit["subquestion_ids"])
 
+        return {"evidence": self._save_excerpts(state, changes, years_by_question, terms_by_question), "issues": issues}
+
+    def add_source(self, state: ResearchState, source: Source, subquestion_id: str, question: str) -> list[dict]:
+        """Save excerpts from an internal document or a calculation beside the web evidence."""
+        key = str(source.canonical_url)
+        self.source_by_content.setdefault(key, source)
+        return self._save_excerpts(state, {key: {subquestion_id}}, {}, {subquestion_id: passage_terms(question)})
+
+    def _save_excerpts(self, state: ResearchState, changes: dict[str, set[str]],
+                       years_by_question: dict[str, set[str]], terms_by_question: dict[str, set[str]]) -> list[dict]:
         plan_id = UUID(state["plan_id"])
         sources = []
         new_evidence = []
@@ -368,7 +378,9 @@ class Retrieval:
                 excerpt = text[start:start + size].strip()
                 if excerpt:
                     matches = matching_year_questions(excerpt, years_by_question, source)
-                    excerpts.append(Evidence(source_id=source.source_id, content=excerpt,
+                    # A repeated step must produce the same IDs as the rows it already saved.
+                    excerpts.append(Evidence(evidence_id=uuid5(source.source_id, str(start)),
+                                             source_id=source.source_id, content=excerpt,
                                              associated_subquestion_ids=sorted(questions | matches)))
                     self.excerpt_chars_left -= len(excerpt)
             self.evidence_by_content[key] = excerpts
@@ -377,5 +389,4 @@ class Retrieval:
             self.store.save_evidence(self.owner, self.job, plan_id, sources, new_evidence)
         if updates:
             self.store.update_evidence(self.owner, self.job, plan_id, updates)
-        return {"evidence": [item.model_dump(mode="json") for excerpts in self.evidence_by_content.values()
-                             for item in excerpts], "issues": issues}
+        return [item.model_dump(mode="json") for excerpts in self.evidence_by_content.values() for item in excerpts]

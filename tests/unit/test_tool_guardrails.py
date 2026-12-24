@@ -77,3 +77,9 @@ def test_a_page_instruction_cannot_become_a_finding_or_a_note():
     assert [item.statement for item in report.key_findings] == [evidence.content]
     assert instruction not in report.model_dump_json()
     assert "page_instruction_removed" in issues
+
+
+def test_only_the_listed_research_tools_are_allowed():
+    from agent_research.guardrails.tools import ALLOWED_TOOLS
+
+    assert ALLOWED_TOOLS == {"search", "read_page", "read_document", "calculate"}

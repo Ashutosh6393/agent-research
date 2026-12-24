@@ -8,7 +8,8 @@ from agent_research.research.schemas.common import Count, Money
 
 logger = logging.getLogger(__name__)
 Provider = Literal["openai", "xai", "primary", "backup", "fixture", "other"]
-Template = Literal["plan/v1", "synthesis/v1", "evidence-review/v1", "claim-review/v1", "follow-up/v1", "other"]
+Template = Literal["plan/v1", "synthesis/v1", "evidence-review/v1", "claim-review/v1", "follow-up/v1",
+                   "action/v1", "other"]
 AttemptOutcome = Literal["completed", "failed"]
 
 

@@ -16,10 +16,10 @@ from .events import ModelRecord, ModelRecorder
 logger = logging.getLogger(__name__)
 
 SPAN_NAMES = frozenset({
-    "api.request", "research.submit", "research.worker", "research.run", "research.plan", "research.search",
+    "api.request", "research.submit", "research.worker", "research.run", "research.plan", "research.act", "research.search",
     "research.extract", "research.assess", "research.synthesize", "research.verify", "research.output",
     "db.claim", "db.submit", "db.checkpoint.read", "db.checkpoint.write", "db.finish",
-    "provider.search", "provider.page", "provider.model", "provider.model.route",
+    "provider.search", "provider.page", "provider.document", "provider.model", "provider.model.route",
 })
 OUTCOMES = frozenset({"completed", "partial", "failed", "timed_out", "canceled", "interrupted", "replayed"})
 PROVIDERS = frozenset({"openai", "xai", "primary", "backup", "fixture", "other"})

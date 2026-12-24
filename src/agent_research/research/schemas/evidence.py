@@ -1,7 +1,7 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import AnyHttpUrl, Field, model_validator
+from pydantic import AnyHttpUrl, AnyUrl, Field, UrlConstraints, model_validator
 
 from .common import NonBlank, ResearchData, Score, Timestamp
 
@@ -15,9 +15,27 @@ class SearchResult(ResearchData):
     retrieved_at: Timestamp
 
 
+InternalUrl = Annotated[AnyUrl, UrlConstraints(allowed_schemes=["document", "calculation"], host_required=True)]
+
+
 class SourceLink(ResearchData):
     source_id: UUID
-    canonical_url: AnyHttpUrl
+    canonical_url: AnyHttpUrl | InternalUrl
+
+
+class DocumentDetails(ResearchData):
+    kind: Literal["document"] = "document"
+    document_id: NonBlank
+    version: NonBlank
+    access: Literal["listed_owners"] = "listed_owners"
+
+
+class CalculationDetails(ResearchData):
+    kind: Literal["calculation"] = "calculation"
+    operation: NonBlank
+    inputs: list[NonBlank]
+    unit: NonBlank | None = None
+    output: NonBlank
 
 
 class Source(SourceLink):
@@ -29,11 +47,17 @@ class Source(SourceLink):
     publication_date: Timestamp | None = None
     retrieval_timestamp: Timestamp
     extraction_status: Literal["pending", "success", "failed"]
+    # Web sources leave this field out, so records saved before it existed keep the same form.
+    details: Annotated[DocumentDetails | CalculationDetails, Field(discriminator="kind")] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_extraction(self) -> Self:
         if self.extraction_status == "success" and not (self.extracted_content and self.content_hash):
             raise ValueError("Successful extraction needs text and its content hash")
+        kind = self.canonical_url.scheme if self.canonical_url.scheme in {"document", "calculation"} else None
+        if kind != (self.details.kind if self.details else None):
+            raise ValueError("Source details must match the URL")
         host = self.canonical_url.host
         if self.domain is not None and self.domain != host:
             raise ValueError("Domain must match the URL")

@@ -55,3 +55,28 @@ def test_graph_can_resume_at_the_saved_step():
     result = fresh.invoke(None, config)
     assert calls == ["plan", "search"]
     assert result["report"] == {"title": "Rail notice"}
+
+
+def test_action_steps_repeat_until_review_and_can_return():
+    from agent_research.agent.graph import build_graph
+
+    calls = []
+    choices = iter(["act", "review", "finish"])
+    reviews = iter(["act"])
+
+    def step(name, reply):
+        def run(state):
+            calls.append(name)
+            return reply(state)
+        return run
+
+    graph = build_graph({
+        "plan": step("plan", lambda _: {"evidence": [{"content": "Fixed"}]}),
+        "act": step("act", lambda _: {"next_step": next(choices)}),
+        "assess": step("assess", lambda _: {"next_step": next(reviews)}),
+        "synthesize": step("synthesize", lambda _: {}),
+        "verify": step("verify", lambda _: {"report": {"title": "Fixed"}}),
+    }, lambda: 0)
+    result = graph.invoke({"format_version": 3, "job_id": "job", "execution_id": "local", "request": {}, "issues": []})
+    assert calls == ["plan", "act", "act", "assess", "act", "synthesize", "verify"]
+    assert result["report"] == {"title": "Fixed"}

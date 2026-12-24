@@ -1,0 +1,18 @@
+[
+  {
+    "document_id": "team-seats",
+    "title": "Team seats",
+    "version": "3",
+    "updated_at": "2026-01-05T00:00:00Z",
+    "allowed_owner_ids": ["00000000-0000-4000-8000-000000000001"],
+    "text": "The field team needs 12 seats."
+  },
+  {
+    "document_id": "private-plan",
+    "title": "Private plan",
+    "version": "1",
+    "updated_at": "2026-01-05T00:00:00Z",
+    "allowed_owner_ids": ["00000000-0000-4000-8000-000000000002"],
+    "text": "This made-up text belongs to a different owner."
+  }
+]
