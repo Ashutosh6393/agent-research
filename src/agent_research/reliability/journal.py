@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -14,7 +14,7 @@ from agent_research.db.models.recovery import RunAttemptRow, RunRow, RunStepRow
 from agent_research.db.models.research import UserRow
 from agent_research.observability.runtime import TraceLink, observer
 from agent_research.research.repositories import JobNotFound, ResearchRepository
-from agent_research.research.schemas import ExecutionMetadata, ResearchReport, ResearchRequest
+from agent_research.research.schemas import ExecutionMetadata, ModelUsage, ResearchReport, ResearchRequest
 from agent_research.research.schemas.storage import StoredReport
 from agent_research.research.services.store import ResearchStore
 
@@ -22,6 +22,7 @@ from .errors import FailureCode, ProviderFailure
 
 Terminal = Literal["completed", "partial", "failed", "timed_out", "canceled"]
 json_record = TypeAdapter(JsonRecord)
+PRIOR_KEY = "question:model:"
 
 
 class SubmissionConflict(ValueError):
@@ -50,6 +51,19 @@ class RunClaim:
     trace_context: dict | None = None
 
 
+@dataclass(frozen=True)
+class PriorAttempt:
+    """A model attempt made before the job existed. It still counts against the job budget."""
+
+    provider: str
+    reserved: Decimal
+    usage: ModelUsage | None = None
+
+    @property
+    def held(self) -> Decimal:
+        return max(self.reserved, (self.usage.cost_usd if self.usage else None) or Decimal(0))
+
+
 def _db_time(session: Session) -> datetime:
     return session.execute(select(func.clock_timestamp())).scalar_one()
 
@@ -60,7 +74,22 @@ class ExecutionJournal:
     def __init__(self, store: ResearchStore):
         self.store = store
 
-    def submit(self, owner_id: UUID, key: str, request: ResearchRequest, *, trace: TraceLink | None = None) -> UUID:
+    @staticmethod
+    def _submitted(session: Session, owner: UUID, key: str, request: ResearchRequest) -> UUID | None:
+        row = session.scalar(select(RunRow).where(RunRow.owner_id == owner, RunRow.submission_key == key))
+        if row is None:
+            return None
+        if ResearchRepository(session, owner, row.job_id).get_job().request != request:
+            raise SubmissionConflict("submission_key_conflict")
+        return row.job_id
+
+    def find(self, owner_id: UUID, key: str, request: ResearchRequest) -> UUID | None:
+        validated = self.store.validate_request(request)
+        with self.store.sessions() as session:
+            return self._submitted(session, owner_id, key, validated)
+
+    def submit(self, owner_id: UUID, key: str, request: ResearchRequest, *, trace: TraceLink | None = None,
+               prior: Sequence[PriorAttempt] = ()) -> UUID:
         if not key.strip() or len(key) > 128:
             raise ValueError("Invalid submission key")
         validated = self.store.validate_request(request)
@@ -68,15 +97,36 @@ class ExecutionJournal:
             # Concurrent submissions for one owner must agree on the job ID.
             if session.scalar(select(UserRow.id).where(UserRow.id == owner_id).with_for_update()) is None:
                 raise JobNotFound()
-            row = session.scalar(select(RunRow).where(RunRow.owner_id == owner_id, RunRow.submission_key == key))
-            if row is not None:
-                if ResearchRepository(session, owner_id, row.job_id).get_job().request != validated:
-                    raise SubmissionConflict("submission_key_conflict")
-                return row.job_id
+            saved = self._submitted(session, owner_id, key, validated)
+            if saved is not None:
+                return saved
             job = ResearchRepository.create_job(session, owner_id, validated)
-            session.add(RunRow(job_id=job.id, owner_id=owner_id, submission_key=key,
-                               trace_context=trace.model_dump() if trace is not None else None))
+            run = RunRow(job_id=job.id, owner_id=owner_id, submission_key=key,
+                         trace_context=trace.model_dump() if trace is not None else None)
+            session.add(run)
+            if prior:
+                session.flush()
+                repo = ResearchRepository(session, owner_id, job.id)
+                for number, attempt in enumerate(prior, 1):
+                    usage = attempt.usage
+                    result = ({"usage": usage.model_dump(mode="json")} if usage is not None
+                              else {"failure": FailureCode.UNKNOWN.value})
+                    session.add(RunAttemptRow(run_id=run.id, operation_key=f"{PRIOR_KEY}{number}",
+                                              provider=attempt.provider, reserved=attempt.reserved,
+                                              actual=usage.cost_usd if usage is not None else None, result=result))
+                    if usage is not None:
+                        repo.record_usage(usage)
             return job.id
+
+    def prior_attempts(self, claim: RunClaim) -> list[PriorAttempt]:
+        with self.store.sessions.begin() as session:
+            row, _ = self._check(session, claim)
+            saved = session.scalars(select(RunAttemptRow).where(
+                RunAttemptRow.run_id == row.id, RunAttemptRow.operation_key.startswith(PRIOR_KEY),
+            ).order_by(RunAttemptRow.operation_key))
+            return [PriorAttempt(item.provider, item.reserved,
+                                 ModelUsage.model_validate(item.result["usage"])
+                                 if item.result and "usage" in item.result else None) for item in saved]
 
     def _row(self, session: Session, owner: UUID, job: UUID) -> RunRow:
         row = session.scalar(select(RunRow).where(RunRow.owner_id == owner, RunRow.job_id == job).with_for_update())

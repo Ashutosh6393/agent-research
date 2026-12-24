@@ -11,7 +11,9 @@ from agent_research.config import Settings
 from agent_research.deployment.oidc import authenticate_keycloak, keycloak_keys
 from agent_research.deployment.redis import create_redis_client
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
+from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.main import create_app
+from agent_research.reliability.breaker import PostgresProviderBreaker
 
 
 def _factory(spec: str, name: str) -> Callable[..., object]:
@@ -32,10 +34,18 @@ def redis_evaluator(url: SecretStr, timeout_seconds: int) -> Iterator[RedisEval]
         yield client.eval
 
 
+def _enable_direct_answers(app: FastAPI, settings: Settings) -> None:
+    store = app.state.research_store
+    if settings.direct_answers_enabled and store is not None:
+        app.state.question_router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+
+
 def create_service(*, settings: Settings | None = None) -> FastAPI:
     settings = settings if settings is not None else Settings(_env_file=None)  # type: ignore[unexpected-keyword]
     if settings.environment != "production":
-        return create_app(settings=settings)
+        app = create_app(settings=settings)
+        _enable_direct_answers(app, settings)
+        return app
 
     issuer, audience = settings.oidc_issuer, settings.oidc_audience
     if not settings.auth_factory and not (issuer and audience):
@@ -57,6 +67,7 @@ def create_service(*, settings: Settings | None = None) -> FastAPI:
         redis_factory = cast(Callable[[SecretStr, int], ContextManager[RedisEval]],
                              _factory(settings.redis_factory, "AGENT_RESEARCH_REDIS_FACTORY"))
     app = create_app(settings=settings, authenticate=authenticate)
+    _enable_direct_answers(app, settings)
     if keys is not None and issuer and audience:
         app.state.authenticate = authenticate_keycloak(issuer, audience, keys, app.state.session_factory)
     original = app.router.lifespan_context

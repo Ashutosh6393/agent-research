@@ -1,14 +1,15 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from pydantic import AwareDatetime, ValidationError
+from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime
 
 from agent_research.api.errors import error_response
 from agent_research.guardrails.rate_limit import SubmissionLimit
 from agent_research.observability.runtime import observer
-from agent_research.reliability.journal import ExecutionJournal, SubmissionConflict
+from agent_research.reliability.journal import ExecutionJournal, PriorAttempt, SubmissionConflict
 from agent_research.research.repositories import JobNotFound
 from agent_research.research.schemas import ResearchRequest
 from agent_research.research.services.store import ResearchStore
@@ -49,9 +50,7 @@ def _job_view(job) -> dict:
             "created_at": job.created_at, "updated_at": job.updated_at}
 
 
-@router.post("/research/jobs", status_code=202, include_in_schema=False)
-@router.post("/api/v1/research", status_code=202)
-def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, key: Key):
+def limit_error(request: Request, owner: UUID) -> JSONResponse | None:
     guard: SubmissionLimit | None = request.app.state.submission_limit
     if guard is None:
         return error_response(request, 503, "limit_unavailable", "Research submission is unavailable.")
@@ -62,18 +61,35 @@ def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, 
     if delay is not None:
         return error_response(request, 429, "submission_limit", "Wait before submitting another research job.",
                               headers={"Retry-After": str(delay)})
+    return None
+
+
+def submission_error(request: Request, error: ValueError) -> JSONResponse:
+    if isinstance(error, SubmissionConflict):
+        return error_response(request, 409, "submission_key_conflict", "The submission key is already in use.")
+    return error_response(request, 422, "invalid_request", "The request did not pass validation.")
+
+
+def queue_research(request: Request, owner: UUID, store: ResearchStore, key: str, data: ResearchRequest, *,
+                   prior: Sequence[PriorAttempt] = ()) -> dict | JSONResponse:
     try:
         telemetry = observer()
         with telemetry.span("research.submit") as span:
-            job = ExecutionJournal(store).submit(owner, key, data, trace=telemetry.link())
+            job = ExecutionJournal(store).submit(owner, key, data, trace=telemetry.link(), prior=prior)
             span.set(job_id=job, outcome="completed")
             return _job_view(store.get_job(owner, job))
     except JobNotFound:
         raise HTTPException(status_code=404) from None
-    except SubmissionConflict:
-        return error_response(request, 409, "submission_key_conflict", "The submission key is already in use.")
-    except (ValidationError, ValueError):
-        return error_response(request, 422, "invalid_request", "The request did not pass validation.")
+    except ValueError as error:
+        return submission_error(request, error)
+
+
+@router.post("/research/jobs", status_code=202, include_in_schema=False)
+@router.post("/api/v1/research", status_code=202)
+def submit(request: Request, data: ResearchRequest, owner: Owner, store: Store, key: Key):
+    if (blocked := limit_error(request, owner)) is not None:
+        return blocked
+    return queue_research(request, owner, store, key, data)
 
 
 @router.get("/api/v1/research")

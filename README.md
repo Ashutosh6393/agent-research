@@ -44,6 +44,8 @@ On localhost port `8000`, `/health/live` checks whether the app can respond. `/h
 
 Research routes use `/api/v1/research`. They reject requests until the app gets a trusted caller check. Submissions also require a rate limiter and an `Idempotency-Key` header (a key reused when retrying the same submission). The app accepts a Redis client evaluator for shared limits. Live authentication is still a separate setup step.
 
+`POST /api/v1/questions` takes the same request and can answer simple questions right away. It returns `200` with an answer, or `202` with a research job. Current, cited, internal, or unclear questions go to research. Send `"mode": "research"` to always get a job. Direct answers are off by default, so every question becomes a job until you turn them on. See the [operations guide](docs/operations.md).
+
 Run the test suite with the installed packages.
 
 ```powershell

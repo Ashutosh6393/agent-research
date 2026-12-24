@@ -26,7 +26,7 @@ from agent_research.reliability.breaker import PostgresProviderBreaker
 from agent_research.reliability.budget import RunBudget
 from agent_research.reliability.errors import FailureCode, ProviderFailure
 from agent_research.reliability.effects import ReplayExtractor, ReplayModel, ReplaySearch, ReplayStore, RunEffects
-from agent_research.reliability.journal import RecoverableInterruption, StaleClaim, UncertainAttempt
+from agent_research.reliability.journal import PriorAttempt, RecoverableInterruption, StaleClaim, UncertainAttempt
 from agent_research.research.interfaces import ContentExtractor, SearchProvider, StructuredModelProvider
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan, ResearchReport
 from agent_research.research.schemas import ResearchRequest
@@ -69,6 +69,15 @@ class ModelCalls:
         self.retry_count = 0
         self.fallback_count = 0
         self.final_review: ModelRoute | None = None
+
+    def include_prior(self, attempts: list[PriorAttempt]) -> None:
+        """Start from attempts made before the job was queued."""
+        for attempt in attempts:
+            if self.router_budget is not None:
+                self.router_budget.reserve(attempt.held, provider=attempt.provider)
+            self.physical_attempts += 1
+            if attempt.usage is not None:
+                self.usage.append(attempt.usage)
 
     def final_review_snapshot(self) -> list[str | None] | None:
         if self.final_review is None:
@@ -359,6 +368,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         return remaining
 
     calls = ModelCalls(model, store, owner_id, job_id, request, limits, time_left, router)
+    if managed and not saved_state.get("runtime"):
+        # Once a step finishes, the saved graph state holds these attempts too.
+        calls.include_prior(managed.journal.prior_attempts(managed.claim))
     retrieval = Retrieval(store, owner_id, job_id, search, extractor, limits, time_left,
                           retry=router.retry if router is not None and router.allow_recovery else None,
                           strategy=search_strategy,

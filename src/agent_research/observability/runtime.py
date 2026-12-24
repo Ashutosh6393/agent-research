@@ -25,7 +25,7 @@ OUTCOMES = frozenset({"completed", "partial", "failed", "timed_out", "canceled",
 PROVIDERS = frozenset({"openai", "xai", "primary", "backup", "fixture", "other"})
 ROUTES = frozenset({
     "/api/v1/research", "/api/v1/research/{job_id}", "/api/v1/research/{job_id}/report",
-    "/api/v1/research/{job_id}/cancel", "/health/live", "/health/ready", "other",
+    "/api/v1/research/{job_id}/cancel", "/api/v1/questions", "/health/live", "/health/ready", "other",
 })
 
 

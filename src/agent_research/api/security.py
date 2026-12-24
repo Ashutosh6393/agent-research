@@ -2,7 +2,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 RESEARCH_BODY_BYTES = 64 * 1024
-SUBMISSION_PATHS = {"/research/jobs", "/api/v1/research"}
+SUBMISSION_PATHS = {"/research/jobs", "/api/v1/research", "/api/v1/questions"}
 
 
 class ResearchBodyLimit:
