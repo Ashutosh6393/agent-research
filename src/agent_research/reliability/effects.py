@@ -1,5 +1,7 @@
 from collections import defaultdict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
@@ -22,6 +24,14 @@ from agent_research.tools.search.tavily import SearchFailure
 
 from .errors import FailureCode, Operation, ProviderFailure
 from .journal import ExecutionJournal, RunClaim, json_record
+
+
+def failure_record(error: ProviderFailure | SearchFailure | ExtractionFailure) -> JsonRecord:
+    if isinstance(error, ProviderFailure):
+        return json_record.validate_python({
+            "failure": str(error.code), "provider": error.provider, "retry_after": error.retry_after,
+        })
+    return json_record.validate_python({"tool_error": str(error)})
 
 
 class RunEffects:
@@ -57,13 +67,41 @@ class RunEffects:
             try:
                 with observer().span(f"provider.{kind}"):
                     saved = call()
-            except ProviderFailure as error:
-                saved = json_record.validate_python({
-                    "failure": str(error.code), "provider": error.provider, "retry_after": error.retry_after,
-                })
-            except (SearchFailure, ExtractionFailure) as error:
-                saved = json_record.validate_python({"tool_error": str(error)})
+            except (ProviderFailure, SearchFailure, ExtractionFailure) as error:
+                saved = failure_record(error)
             self.journal.save_step(self.claim, key, saved)
+        return self._result(kind, saved)
+
+    def read_pages(self, calls: list[Callable[[], JsonRecord]]) -> list[JsonRecord | ProviderFailure | ExtractionFailure]:
+        """Run page reads together. Keys follow the page order, and only this thread uses the database."""
+        self.check_active()
+        keys = [self.key("page") for _ in calls]
+        saved = [self.journal.read_step(self.claim, key) for key in keys]
+
+        def fetch(call: Callable[[], JsonRecord]) -> JsonRecord:
+            try:
+                with observer().span("provider.page"):
+                    return call()
+            except (ProviderFailure, ExtractionFailure) as error:
+                return failure_record(error)
+
+        missing = [index for index, row in enumerate(saved) if row is None]
+        if missing:
+            with ThreadPoolExecutor(max_workers=len(missing)) as pool:
+                pending = [pool.submit(copy_context().run, fetch, calls[index]) for index in missing]
+                fetched = [item.result() for item in pending]
+            for index, row in zip(missing, fetched):
+                self.journal.save_step(self.claim, keys[index], row)
+                saved[index] = row
+        results: list[JsonRecord | ProviderFailure | ExtractionFailure] = []
+        for row in saved:
+            try:
+                results.append(self._result("page", row or {}))
+            except (ProviderFailure, ExtractionFailure) as error:
+                results.append(error)
+        return results
+
+    def _result(self, kind: Operation, saved: JsonRecord) -> JsonRecord:
         if "failure" in saved:
             delay = saved.get("retry_after")
             raise ProviderFailure(FailureCode(str(saved["failure"])), operation=kind, provider=str(saved["provider"]),
@@ -109,6 +147,18 @@ class ReplayExtractor:
             return source.model_dump(mode="json")
 
         return Source.model_validate(self.effects.read_tool("page", send))
+
+    def extract_many(self, results: list[SearchResult], *,
+                     timeout_seconds: float) -> list[Source | ProviderFailure | ExtractionFailure]:
+        def reader(result: SearchResult) -> Callable[[], JsonRecord]:
+            def send() -> JsonRecord:
+                bounded = getattr(self.client, "extract_with_timeout", None)
+                source = bounded(result, timeout_seconds=timeout_seconds) if bounded else self.client.extract(result)
+                return source.model_dump(mode="json")
+            return send
+
+        rows = self.effects.read_pages([reader(result) for result in results])
+        return [row if isinstance(row, Exception) else Source.model_validate(row) for row in rows]
 
 
 class ReplayDocuments:

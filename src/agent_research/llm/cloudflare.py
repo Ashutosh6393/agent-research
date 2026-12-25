@@ -65,11 +65,17 @@ def create_cloudflare_router(settings: Settings, *, model_factory: Callable[...,
     def create_model(**options: Any) -> Any:
         return factory(default_headers=headers, use_responses_api=False, **options)
 
+    def create_direct(**options: Any) -> Any:
+        return create_model(reasoning_effort="none", **options)
+
     def route(provider: str, model: str, price: Decimal) -> ModelRoute:
         def estimate(_task: str, _tokens: int) -> Decimal:
             return price
 
-        client = ConfiguredOpenAIProvider(model, token, create_model, estimate, base_url=base_url, provider=provider)
+        # GPT-5 models would otherwise spend the reply limit on hidden reasoning.
+        reasoning = model.startswith("openai/gpt-5")
+        client = ConfiguredOpenAIProvider(model, token, create_direct if reasoning else create_model, estimate,
+                                          base_url=base_url, provider=provider, use_completion_limit=reasoning)
         return ModelRoute(provider, client, estimate, model_id=model)
 
     final = None
@@ -91,10 +97,7 @@ def create_cloudflare_router(settings: Settings, *, model_factory: Callable[...,
                 return None
             return review_cost
 
-        def create_reviewer(**options: Any) -> Any:
-            return create_model(reasoning_effort="none", **options)
-
-        reviewer = ConfiguredOpenAIProvider(FINAL_REVIEW_MODEL, token, create_reviewer, review_estimate, base_url=base_url,
+        reviewer = ConfiguredOpenAIProvider(FINAL_REVIEW_MODEL, token, create_direct, review_estimate, base_url=base_url,
                                             use_completion_limit=True)
         final = ModelRoute("openai", reviewer, review_estimate, model_id=FINAL_REVIEW_MODEL)
     elif settings.cloudflare_final_review_max_call_usd is not None:

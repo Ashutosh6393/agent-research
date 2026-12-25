@@ -120,6 +120,12 @@ class Disagreement(ResearchData):
     viewpoints: Annotated[list[Viewpoint], Field(min_length=2)]
 
 
+class ReadingItem(ResearchData):
+    """A page worth opening. The summary is missing when it could not be checked against the page."""
+    source_id: UUID
+    summary: NonBlank | None = None
+
+
 class ResearchReport(ResearchData):
     title: NonBlank
     executive_summary: NonBlank
@@ -131,3 +137,4 @@ class ResearchReport(ResearchData):
     conclusion: NonBlank
     disagreements: list[Disagreement] = Field(default_factory=list)
     sections: list[ReportSection] = Field(default_factory=list, exclude_if=lambda value: not value)
+    reading: list[ReadingItem] = Field(default_factory=list, exclude_if=lambda value: not value)

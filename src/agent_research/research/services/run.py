@@ -16,13 +16,13 @@ from agent_research.agent.graph import build_graph
 from agent_research.agent.checkpoints import PostgresProgress
 from agent_research.agent.nodes.actions import MAX_TURNS, ActionSteps, evidence_links
 from agent_research.agent.nodes.quality import ClaimReviews
-from agent_research.agent.nodes.reporting import ReportDraft, verify_draft
+from agent_research.agent.nodes.reporting import ReportDraft, repair_ids, verify_draft
 from agent_research.agent.nodes.report_review import MAX_REVISIONS, ReportReview
 from agent_research.agent.nodes.retrieve import Retrieval
-from agent_research.agent.nodes.quality_steps import QualitySteps
+from agent_research.agent.nodes.quality_steps import FULL_REPORT_CHECKS, QualitySteps
 from agent_research.agent.state import ResearchState, RunLimits, RunOutcome, SearchStrategy, WorkflowStop
 from agent_research.guardrails.access import documents_allowed
-from agent_research.guardrails.text import safe_evidence
+from agent_research.guardrails.text import PAGE_INSTRUCTION, safe_evidence
 from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.llm.router import ModelRoute, ModelRouter, RouteEvent
 from agent_research.observability.runtime import observer
@@ -54,7 +54,7 @@ MAX_STEPS = 40
 WRITER_OUTPUT_SHARE = 3
 WRITER_SECONDS = 60
 TIME_TO_CHECK = 30
-DETAILS = {"quick": "1 or 2", "standard": "3 or 4", "deep": "4 or 5"}
+DETAILS = {"quick": "1 or 2", "standard": "2 or 3", "deep": "3 or 4"}
 PARTS = (
     " Set part to answer, detail or conclusion on every finding. A detail also has the subquestion_id it answers. "
     "Every part needs evidence IDs, and every sentence must be supported by them."
@@ -88,6 +88,7 @@ class ModelCalls:
         self.max_calls = 2
         self.rank_questions = False
         self.detailed = False
+        self.source_titles: Callable[[], dict[str, str]] = dict
         self.router = router
         self.router_budget = RunBudget(request.max_budget_usd) if router is not None else None
         self.physical_attempts = 0
@@ -174,8 +175,8 @@ class ModelCalls:
         return self.reserved + cost <= self.request.max_budget_usd
 
     def reply[Reply: BaseModel](self, task: str, schema: type[Reply], *,
-                                provider: StructuredModelProvider | None = None) -> Reply:
-        seconds = self.time_left()
+                                provider: StructuredModelProvider | None = None, keep_seconds: float = 0) -> Reply:
+        seconds = max(1.0, self.time_left() - keep_seconds)
         writing = schema is ReportDraft
         output_tokens = self._output_tokens(writing=writing)
         if self.router is not None and self.router_budget is not None:
@@ -245,10 +246,18 @@ class ModelCalls:
                            + (" The result is a full report. Unless the request is a simple fact, plan 4 to 6 subquestions "
                               "that cover the direct answer, the numbers and studies behind it, limits and opposing "
                               "evidence, and practical advice. Send one query to the official documentation of any "
-                              "product or organization the request names." if self.detailed else ""),
+                              "product or organization the request names, and one to independent measurements or "
+                              "benchmarks. Set paper_query to a subquestion_id and a short search for published papers "
+                              "on the underlying method, in the terms researchers use and without any product name. "
+                              "Write queries in the language of the request." if self.detailed else ""),
             "request": state["request"],
         })
         plan = self.reply(task, ResearchPlan)
+        if plan.paper_query is not None:
+            papers = plan.paper_query.model_copy(update={"query": f"{plan.paper_query.query} research paper arXiv"})
+            plan = plan.model_copy(update={"paper_query": None, "search_queries": [
+                # First, because the first round may not reach the end of a long list.
+                *([papers] if self.detailed else []), *plan.search_queries]})
         if not any(clean_query(item.query) for item in plan.search_queries):
             raise WorkflowStop("no_usable_query")
         stored = self.store.save_plan(self.owner, self.job, plan)
@@ -277,11 +286,17 @@ class ModelCalls:
                     " Write a full research report, not short notes. Start with 2 or 3 answer findings that answer the "
                     "question directly and say how strong the evidence is. Then write "
                     f"{DETAILS[self.request.depth]} detail findings for each subquestion the evidence covers. "
-                    "Each one is a paragraph of 2 to 4 sentences about one point. Use the specifics in the evidence: "
-                    "numbers, dates, names, conditions, examples and exceptions. Say where sources differ and where a "
+                    "Each detail is a paragraph of 60 to 110 words about one point. A single sentence is too short. "
+                    "Combine evidence from more than one source where you can. Use the specifics in the evidence: "
+                    "numbers, dates, names, conditions, examples and exceptions. When the evidence has a figure, give "
+                    "that figure and what it was measured on. Never replace it with a word like substantial. Name the "
+                    "source by its title in sources when you report its measurement or opinion. Call evidence strong "
+                    "only when several independent measurements agree. Say where sources differ and where a "
                     "source only gives an opinion. End with 1 or 2 conclusion findings that say what follows from the "
                     "evidence and what the reader should do. Do not repeat a point, and do not pad. "
-                    "Return at most 22 findings. Write in the language of the question."
+                    "The reader cannot see your inputs, so never write phrases like supplied evidence, provided material "
+                    "or these sources in the set. Say what is known and who found it. "
+                    "Return at most 18 findings. Copy evidence IDs exactly, character by character. Write in the language of the question."
                 )
         if edit:
             instruction += (
@@ -311,10 +326,14 @@ class ModelCalls:
             "evidence": safe_evidence(state["evidence"], execution_id=state["execution_id"]),
             "coverage": state.get("coverage", []),
             "disagreements": state.get("disagreements", []),
+            **({"sources": self.source_titles()} if self.detailed else {}),
         })
 
     def synthesize(self, state: ResearchState) -> dict:
-        return {"draft": self.reply(self.synthesis_task(state), ReportDraft).model_dump(mode="json")}
+        draft = self.reply(self.synthesis_task(state), ReportDraft)
+        if self.detailed:
+            draft = repair_ids(draft, (UUID(str(row["evidence_id"])) for row in state["evidence"]))
+        return {"draft": draft.model_dump(mode="json")}
 
 
 def verify(state: ResearchState) -> dict:
@@ -479,8 +498,13 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                           strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
     # A separate final reviewer has a small input limit, and benchmark strategies must stay comparable.
+    calls.source_titles = lambda: {str(source.source_id): source.title for source in retrieval.source_by_content.values()
+                                   if not PAGE_INSTRUCTION.search(source.title)}
+    # A job keeps the choice it started with, because it changes the order of saved calls.
     calls.detailed = retrieval.long_excerpts = (
-        retrieval.review_sources and search_strategy is None and (router is None or router.final_review is None))
+        retrieval.review_sources and search_strategy is None and (router is None or router.final_review is None)
+        and (checkpoint is None or saved_state.get("full_report", False)))
+    retrieval.parallel_pages = calls.detailed
 
     progress = {"actions": len(saved_state.get("actions", [])), "revisions": saved_state.get("revisions", 0)}
 
@@ -500,6 +524,8 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         "job_id": str(job_id), "execution_id": str(start.execution_id),
         "request": request.model_dump(mode="json"), "issues": [],
     }
+    if calls.detailed:
+        state["full_report"] = True
     report = None
     result = {}
     try:
@@ -515,6 +541,7 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
             quality = QualitySteps(quality_review, calls, retrieval,
                                    final_reviewer=calls.final_review.client if calls.final_review else None,
                                    allow_follow_up=search_strategy in {None, "targeted"} and not use_actions)
+            quality.full_report = calls.detailed
             steps.update(assess=quality.assess, synthesize=quality.synthesize, verify=quality.verify)
         if use_actions:
             calls.rank_questions = True
@@ -532,6 +559,11 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
         if earlier is not None:
             # Each edit adds one draft and one check, with the usual revisions. The budget still applies.
             calls.max_calls += earlier.version * 2 * (1 + MAX_REVISIONS)
+        if calls.detailed:
+            # Each check may take more groups and one repeat. The reading list adds two. The budget still applies.
+            checks = 1 + (MAX_REVISIONS + request.max_iterations if use_actions else 0) + (
+                earlier.version * (1 + MAX_REVISIONS) if earlier is not None else 0)
+            calls.max_calls += checks * FULL_REPORT_CHECKS + 2
         steps = {name: guarded(step) for name, step in steps.items()}
         if managed:
             def restore(runtime: dict) -> None:

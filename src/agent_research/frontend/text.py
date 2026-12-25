@@ -42,6 +42,24 @@ def web_link(url: object) -> tuple[str, str] | None:
     return str(url), host
 
 
+PAPERS = ("arxiv.org", "doi.org", "aclanthology.org", "openreview.net", "nature.com", "science.org", "ieee.org", "acm.org",
+          "sciencedirect.com", "springer.com", "nih.gov", "semanticscholar.org", "ssrn.com", "biorxiv.org", "plos.org")
+
+
+def page_type(host: str) -> str:
+    """Name the kind of page from its address, so a page or a model cannot claim to be research."""
+    def on(*sites: str) -> bool:
+        return any(host == site or host.endswith(f".{site}") for site in sites)
+
+    if on(*PAPERS):
+        return "Research paper"
+    if on("github.com", "gitlab.com"):
+        return "Code"
+    if on("youtube.com", "youtu.be", "vimeo.com"):
+        return "Video"
+    return "Documentation" if host.startswith(("docs.", "developer.", "developers.")) else "Article"
+
+
 def when(value: str) -> str:
     moment = datetime.fromisoformat(value)
     return f"{moment.day} {moment:%b %Y, %H:%M} UTC"

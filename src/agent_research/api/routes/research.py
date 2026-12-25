@@ -178,11 +178,16 @@ def _report_links(store: ResearchStore, owner: UUID, job_id: UUID, data: Researc
     used_sources = set(data.sources)
     cited = {key for finding in data.key_findings for key in finding.evidence_ids}
     cited.update(key for dispute in data.disagreements for side in dispute.viewpoints for key in side.evidence_ids)
+
+    def view(item: Source) -> dict:
+        return item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
+
+    linked = {item.source_id: item for item in sources if clean_url(str(item.canonical_url)) is not None}
+    reading = [view(linked[row.source_id]) for row in data.reading if row.source_id in linked]
     return {
-        "sources": [item.model_dump(mode="json", include={"source_id", "title", "canonical_url", "details"})
-                    for item in sources
-                    if item.source_id in used_sources
-                    and (item.details is not None or clean_url(str(item.canonical_url)) is not None)],
+        "sources": [view(item) for item in sources
+                    if item.source_id in used_sources and (item.details is not None or item.source_id in linked)],
+        **({"reading_sources": reading} if reading else {}),
         "citations": [{"evidence_id": item.evidence_id, "source_id": item.source_id}
                       for item in store.list_evidence(owner, job_id) if item.evidence_id in cited],
     }

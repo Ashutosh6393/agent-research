@@ -59,3 +59,4 @@ class ResearchState(TypedDict):
     sequence: NotRequired[int]
     runtime: NotRequired[JsonRecord]
     unsupported_findings: NotRequired[int]
+    full_report: NotRequired[bool]

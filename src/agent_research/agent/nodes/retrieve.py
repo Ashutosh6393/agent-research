@@ -24,11 +24,20 @@ EXCERPT_SIZE = 500
 LONG_EXCERPT_SIZE = 1200
 # Two excerpts from each of the 30 pages a job may read, so an early round cannot use up a later one's share.
 EXCERPT_CHARS = 30 * 2 * LONG_EXCERPT_SIZE
+PAGES_TOGETHER = 5
 SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
 
 def institutional_host(host: str | None) -> bool:
     return bool(host and host.endswith(INSTITUTIONAL_SUFFIXES))
+
+
+def other_script(title: str, question: str) -> bool:
+    """Say whether a title is mostly in another script than the question, such as Japanese for an English one."""
+    def foreign(text: str) -> float:
+        letters = [char for char in text if char.isalpha()]
+        return sum(ord(char) > 0x24F for char in letters) / len(letters) if letters else 0.0
+    return foreign(question) < 0.2 <= foreign(title)
 
 
 def matching_year_questions(text: str, years_by_question: dict[str, set[str]], source: Source) -> set[str]:
@@ -126,6 +135,7 @@ class Retrieval:
         self.strategy = strategy
         self.review_sources = review_sources
         self.long_excerpts = long_excerpts
+        self.parallel_pages = False
         self.retry_count = 0
         self.search_count = 0
         self.extraction_count = 0
@@ -314,6 +324,25 @@ class Retrieval:
             return self.retry.run(fetch, deadline=self.retry.clock() + self.time_left(), kind="page", provider="page")
         return fetch()
 
+    def _extract_together(self, hits: list[SearchHit], limit: int) -> dict[str, Source | ExtractionFailure | ProviderFailure]:
+        """Read the next few new pages at once. The page limit is charged before any read starts."""
+        batch: dict[str, SearchResult] = {}
+        for hit in hits:
+            if len(batch) == min(PAGES_TOGETHER, limit - self.extraction_count):
+                break
+            result = SearchResult.model_validate(hit["result"])
+            url = clean_url(str(result.url))
+            if url is None or url in batch or url in self.content_by_url:
+                continue
+            try:
+                authorize_page(result, self.approved_pages)
+            except ToolDenied:
+                continue
+            batch[url] = result
+        self.extraction_count += len(batch)
+        rows = getattr(self.extractor, "extract_many")(list(batch.values()), timeout_seconds=self.time_left())
+        return dict(zip(batch, rows))
+
     def read(self, state: ResearchState) -> dict:
         issues = list(state["issues"])
         changes: dict[str, set[str]] = {}
@@ -321,7 +350,10 @@ class Retrieval:
         years_by_question: dict[str, set[str]] = {}
         terms_by_question: dict[str, set[str]] = {}
         if self.review_sources:
-            hits = sorted(hits, key=lambda hit: not institutional_host(urlsplit(str(hit["result"]["url"])).hostname))
+            question = str(state["request"].get("query", ""))
+            hits = sorted(hits, key=lambda hit: (
+                self.long_excerpts and other_script(str(hit["result"]["title"]), question),
+                not institutional_host(urlsplit(str(hit["result"]["url"])).hostname)))
             plan = ResearchPlan.model_validate(state["plan"])
             years_by_question = {item.id: named_years(item.question) for item in plan.sub_questions}
             terms_by_question = {item.id: passage_terms(item.question) for item in plan.sub_questions}
@@ -332,7 +364,13 @@ class Retrieval:
             for query in active_queries:
                 if query.subquestion_id in terms_by_question:
                     terms_by_question[query.subquestion_id].update(passage_terms(query.query))
-        for hit in hits:
+        page_limit = self.limits.pages
+        if self.parallel_pages and self.rounds == 1 and int(str(state["request"].get("max_iterations", 1))) > 1:
+            # Fast reading would otherwise use every page at once and leave no second round.
+            page_limit = max(1, page_limit * 2 // 3)
+        ready: dict[str, Source | ExtractionFailure | ProviderFailure] = {}
+        together = self.parallel_pages and hasattr(self.extractor, "extract_many")
+        for position, hit in enumerate(hits):
             result = SearchResult.model_validate(hit["result"])
             try:
                 authorize_page(result, self.approved_pages)
@@ -346,16 +384,28 @@ class Retrieval:
             if known is not None:
                 changes.setdefault(known, set()).update(hit["subquestion_ids"])
                 continue
-            if self.extraction_count >= self.limits.pages:
+            if url not in ready and self.extraction_count >= self.limits.pages:
                 issues.append("page_limit")
                 continue
-            if not self.has_time(TIME_TO_REPORT):
+            if url not in ready and self.extraction_count >= page_limit:
+                continue
+            if url not in ready and not self.has_time(TIME_TO_REPORT):
                 # Only skip pages at the end, so saved calls keep their positions after a restart.
                 if "time_limit" not in issues:
                     issues.append("time_limit")
                 continue
+            if together and url not in ready:
+                ready.update(self._extract_together(hits[position:], page_limit))
             try:
-                source = self._extract(result)
+                found = ready.pop(url, None)
+                if self.retry and isinstance(found, ProviderFailure) and found.code == FailureCode.TEMPORARY and (
+                        self.extraction_count < page_limit and self.has_time(TIME_TO_REPORT)):
+                    self.extraction_count += 1
+                    self.retry_count += 1
+                    found = self.extractor.extract(result)
+                if isinstance(found, Exception):
+                    raise found
+                source = found or self._extract(result)
             except (ExtractionFailure, ProviderFailure) as error:
                 issues.append(str(error))
                 continue

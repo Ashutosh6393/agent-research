@@ -1,7 +1,9 @@
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    Field, ValidationError, ValidationInfo, ValidatorFunctionWrapHandler, field_validator, model_validator,
+)
 
 from .common import Money, NonBlank, ResearchData
 
@@ -53,6 +55,16 @@ class ResearchPlan(ResearchData):
     search_queries: list[PlannedQuery]
     priority: Literal["low", "normal", "high"] = "normal"
     expected_source_types: list[NonBlank] = Field(default_factory=list)
+    # A search for published papers. The app moves it into the search queries before saving the plan.
+    paper_query: PlannedQuery | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("paper_query", mode="wrap")
+    @classmethod
+    def ignore_unusable_paper_query(cls, value: object, handler: ValidatorFunctionWrapHandler) -> object:
+        try:
+            return handler(value)
+        except ValidationError:
+            return None
 
     @model_validator(mode="after")
     def check_query_links(self) -> Self:
@@ -61,4 +73,6 @@ class ResearchPlan(ResearchData):
             raise ValueError("Subquestion IDs must be unique")
         if any(query.subquestion_id not in ids for query in self.search_queries):
             raise ValueError("Each query must point to a subquestion in the plan")
+        if self.paper_query is not None and self.paper_query.subquestion_id not in ids:
+            self.paper_query = None
         return self

@@ -4,7 +4,7 @@ from typing import Any
 
 import streamlit as st
 
-from agent_research.frontend.text import plain, web_link
+from agent_research.frontend.text import page_type, plain, web_link
 
 
 def show_report(reply: dict[str, Any]) -> None:
@@ -60,6 +60,20 @@ def show_report(reply: dict[str, Any]) -> None:
     if conclusions := part("conclusion"):
         st.subheader("Conclusion")
         paragraphs(conclusions)
+    pages = {row["source_id"]: row for row in reply.get("reading_sources", [])}
+    reading = [(row, pages[row["source_id"]]) for row in data.get("reading", []) if row["source_id"] in pages]
+    if reading:
+        st.subheader("Further reading")
+        st.caption("Pages worth opening. The summaries were written by AI and checked against each page.")
+    for row, source in reading:
+        link = web_link(source["canonical_url"])
+        if link is None:
+            continue
+        with st.container(border=True):
+            st.link_button(plain(source["title"]), link[0], type="tertiary", icon=":material/open_in_new:")
+            st.text(f"{page_type(link[1])} · {link[1]}")
+            if row["summary"]:
+                st.text(row["summary"])
     if data["limitations"]:
         st.subheader("Limits")
         for note in data["limitations"]:

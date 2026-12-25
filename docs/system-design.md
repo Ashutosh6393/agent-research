@@ -404,6 +404,12 @@ Before each model call, the app holds the highest expected cost. If that would p
 
 **Full reports.** The writer marks each finding as part of the answer, the detail for one subquestion, or the conclusion. The app builds the summary, sections, and conclusion only from findings that passed the claim check. This call may write up to 3,600 tokens and take up to 60 seconds. It is off when a separate final-review model is set, because that model accepts less text.
 
+**Reading pages.** New jobs read up to five pages at the same time. Only the downloads run in threads. The saved call numbers are given out in page order first, so a restarted job finds each page under the same number. Round 1 uses at most two thirds of the page limit when more rounds are allowed.
+
+**Claim checks and disputes.** Claims are checked in groups of six, and a skipped claim gets one more look. A dispute holds back findings only when its quotes share topic words. Any other dispute is shown to the reader, and the checked findings stay.
+
+**Further reading.** After the report is final, one call picks up to eight pages worth opening and writes a short summary of each. A second call checks the summaries. A refused summary, or one in the wrong language, is left out and the link stays. The list is skipped when time or budget is short.
+
 **Time for the report.** A job stops reading pages or choosing actions when 90 of its 180 seconds are left, and starts another round only with more than 105 left. It then writes from the evidence it has, and the report is marked `partial`.
 
 **Depth.** In the frontend, Quick searches once, Standard up to twice, and Deep up to three times. API callers set `max_iterations`.

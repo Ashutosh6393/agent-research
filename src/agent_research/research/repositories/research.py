@@ -201,6 +201,10 @@ class ResearchRepository:
             raise InvalidResearchLinks("Every citation must point to evidence from this execution")
         if set(data.sources) != set(links.values()) or len(set(data.sources)) != len(data.sources):
             raise InvalidResearchLinks("Report sources must match the sources of the cited evidence")
+        reading = {item.source_id for item in data.reading}
+        if reading and set(self.session.scalars(select(SourceRow.id).where(
+                SourceRow.job_id == self.job.id, SourceRow.id.in_(reading)))) != reading:
+            raise InvalidResearchLinks("Reading list pages must be sources from this job")
         return citations
 
     def save_report(self, report: ResearchReport) -> StoredReport:
@@ -208,7 +212,7 @@ class ResearchRepository:
         citations = self.check_report(data)
         execution_id = self._active_execution_id()
         latest = self.session.scalar(select(func.max(ReportRow.version)).where(ReportRow.job_id == self.job.id))
-        full = data.sections or any(row.part or row.subquestion_id for row in data.key_findings)
+        full = data.sections or data.reading or any(row.part or row.subquestion_id for row in data.key_findings)
         format_version = 3 if full else 2 if data.disagreements else DATA_FORMAT_VERSION
         payload = data.model_dump(mode="json", exclude={"disagreements"} if format_version == 1 else None)
         row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=format_version, payload=payload,

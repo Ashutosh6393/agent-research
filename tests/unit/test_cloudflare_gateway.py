@@ -116,3 +116,26 @@ def test_final_review_uses_gateway_catalog_and_records_safe_rejection(reject_rev
     assert payload["max_completion_tokens"] == 1200
     assert payload["tools"][0]["function"]["name"] == "ClaimReviews"
     assert budget.reserved == Decimal("0.05")
+
+
+@pytest.mark.parametrize(("model", "direct"), [("openai/gpt-5.4-mini", True), ("openai/gpt-4o-mini", False)])
+def test_main_gpt5_model_spends_its_limit_on_the_reply(model, direct):
+    from agent_research.llm.cloudflare import create_cloudflare_router
+
+    seen = {}
+
+    def factory(**options):
+        seen.update(options)
+        raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider="openai")
+
+    settings = Settings.model_validate({
+        "cloudflare_api_token": "local-fixture", "cloudflare_account_id": "a" * 32,
+        "cloudflare_gateway_id": "research-test", "cloudflare_openai_model": model,
+        "cloudflare_xai_model": "xai/fixture", "cloudflare_openai_max_call_usd": "0.04",
+        "cloudflare_xai_max_call_usd": "0.03",
+    })
+    with pytest.raises(ProviderFailure):
+        create_cloudflare_router(settings, model_factory=factory).primary.client.generate_limited(
+            "Check", ResearchPlan, timeout_seconds=5, output_tokens=100)
+    assert (seen.get("reasoning_effort") == "none") is direct
+    assert ("max_completion_tokens" in seen, "max_tokens" in seen) == (direct, not direct)

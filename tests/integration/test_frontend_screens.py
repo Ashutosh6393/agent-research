@@ -244,3 +244,26 @@ def test_full_report_reads_as_a_document(owned_store, desk, monkeypatch):
     assert "Yes, it **saves** money. [1]" in text and "Use it between tasks. [1]" in text
     assert "*cost*" not in "".join(headings)
     assert "8 searches" in shown(page) and "20 pages" in shown(page)
+
+
+def test_reading_list_shows_a_summary_a_type_and_a_link(desk, monkeypatch):
+    reply = {
+        "report": {"data": {
+            "title": "Is it worth it?", "executive_summary": "Yes.", "methodology": "Searched.", "conclusion": "Use it.",
+            "key_findings": [], "comparison_tables": [], "limitations": [], "sources": [], "disagreements": [],
+            "reading": [{"source_id": "s1", "summary": "It **measures** cost."}, {"source_id": "s2", "summary": None},
+                        {"source_id": "gone", "summary": "No link."}]}},
+        "sources": [], "citations": [],
+        "reading_sources": [
+            {"source_id": "s1", "title": "A cost study", "canonical_url": "https://arxiv.org/abs/1"},
+            {"source_id": "s2", "title": "A tool", "canonical_url": "https://github.com/a/b"}]}
+    desk.submit()
+    desk.work()
+    monkeypatch.setattr("agent_research.frontend.client.Api.report", lambda self, job: reply)
+    page = open_app("job", job=desk.job)
+    text = shown(page)
+    assert "Further reading" in text and "It **measures** cost." in text and "No link." not in text
+    assert "Research paper" in text and "arxiv.org" in text and "Code" in text
+    from streamlit.testing.v1 import AppTest as _  # noqa: F401
+    links = [item.proto.url for item in page.get("link_button")]
+    assert links == ["https://arxiv.org/abs/1", "https://github.com/a/b"]

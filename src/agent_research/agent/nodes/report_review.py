@@ -28,6 +28,8 @@ class ReportReview:
 
     def __init__(self, quality: QualitySteps):
         self.quality = quality
+        # Corrections come first, so the reading list waits for the final report.
+        quality.reading_later = True
         self.calls = quality.calls
         self.retrieval = quality.retrieval
 
@@ -86,6 +88,9 @@ class ReportReview:
             "rejected_findings": rejected if step == "revise" else [],
         }
         if step == "finish":
+            reading = self.quality.reading_list(state)
+            if reading:
+                output["report"] = {**checked["report"], "reading": [row.model_dump(mode="json") for row in reading]}
             return output
         # Problems with this draft matter only if it becomes the final report.
         output["issues"] = state["issues"]
