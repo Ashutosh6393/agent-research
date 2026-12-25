@@ -5,6 +5,7 @@ from pydantic import Field, field_validator
 
 from agent_research.guardrails.text import PAGE_INSTRUCTION
 from agent_research.research.schemas import Evidence, ResearchClaim, ResearchReport
+from agent_research.research.schemas.evidence import ReportSection
 from agent_research.research.schemas.common import ResearchData, retain_valid_model_rows
 
 MODEL_LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\]\s*[\[(]|<[^>]+>")
@@ -49,7 +50,8 @@ def verify_draft(title: str, questions: dict[str, str], evidence: list[Evidence]
                 limitations.append("An instruction from source text was removed.")
         if unsafe_statement or instruction_statement:
             continue
-        findings.append(finding.model_copy(update={"limitations": safe_notes}))
+        known_question = finding.subquestion_id if finding.subquestion_id in questions else None
+        findings.append(finding.model_copy(update={"limitations": safe_notes, "subquestion_id": known_question}))
         for key in finding.evidence_ids:
             item = known[key]
             sources[item.source_id] = None
@@ -58,10 +60,16 @@ def verify_draft(title: str, questions: dict[str, str], evidence: list[Evidence]
     if missing:
         issues.append("missing_coverage")
         limitations.extend(f"Evidence did not establish an answer to: {question}" for question in missing)
+    answers = [item.statement for item in findings if item.part == "answer"]
+    conclusions = [item.statement for item in findings if item.part == "conclusion"]
+    in_section = {item.subquestion_id for item in findings if item.part not in {"answer", "conclusion"}}
     return ResearchReport(
         title=title,
-        executive_summary=" ".join(item.statement for item in findings) or "No findings could be verified.",
+        executive_summary=" ".join(answers or [item.statement for item in findings]) or "No findings could be verified.",
         methodology="Planned one research round, searched for sources, and checked evidence links.",
         key_findings=findings, limitations=limitations, sources=list(sources),
-        conclusion="See the cited findings and research limits." if findings else "More evidence is needed.",
+        conclusion=" ".join(conclusions) or (
+            "See the cited findings and research limits." if findings else "More evidence is needed."),
+        sections=[ReportSection(subquestion_id=key, heading=question) for key, question in questions.items()
+                  if key in in_section],
     ), issues

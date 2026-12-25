@@ -35,7 +35,7 @@ class ClaimedDelivery:
 
 def message_body(report: ResearchReport, sources: list[Source]) -> str:
     titles = {source.source_id: f"{source.title}: {source.canonical_url}" for source in sources}
-    parts = [report.executive_summary, "Findings:", *(f"- {row.statement}" for row in report.key_findings)]
+    parts = [report.executive_summary, "Findings:", *(f"- {row.statement}" for row in report.key_findings if row.part != "answer")]
     if report.limitations:
         parts += ["Limits:", *(f"- {note}" for note in report.limitations)]
     parts += ["Sources:", *(f"- {titles[key]}" for key in report.sources if key in titles)]

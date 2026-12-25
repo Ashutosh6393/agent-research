@@ -50,6 +50,15 @@ SEARCH_WORKFLOW = 2
 ACTION_WORKFLOW = 3
 # The turn, round, and revision limits stop a run first. This is a backstop.
 MAX_STEPS = 40
+# A full report is longer than any other reply, so writing it gets more room.
+WRITER_OUTPUT_SHARE = 3
+WRITER_SECONDS = 60
+TIME_TO_CHECK = 30
+DETAILS = {"quick": "1 or 2", "standard": "3 or 4", "deep": "4 or 5"}
+PARTS = (
+    " Set part to answer, detail or conclusion on every finding. A detail also has the subquestion_id it answers. "
+    "Every part needs evidence IDs, and every sentence must be supported by them."
+)
 # An edit with one of these problems was never fully written and checked.
 UNFINISHED_EDIT = {"synthesis_budget_limit", "synthesis_unavailable", "claim_review_unavailable"}
 
@@ -78,6 +87,7 @@ class ModelCalls:
         self.attempts = 0
         self.max_calls = 2
         self.rank_questions = False
+        self.detailed = False
         self.router = router
         self.router_budget = RunBudget(request.max_budget_usd) if router is not None else None
         self.physical_attempts = 0
@@ -132,11 +142,14 @@ class ModelCalls:
         self.usage.append(usage)
         self.store.record_usage(self.owner, self.job, usage)
 
-    def _estimate(self, provider: StructuredModelProvider, task: str) -> Decimal:
+    def _output_tokens(self, *, writing: bool) -> int:
+        return self.limits.output_tokens * (WRITER_OUTPUT_SHARE if writing and self.detailed else 1)
+
+    def _estimate(self, provider: StructuredModelProvider, task: str, *, writing: bool = False) -> Decimal:
         estimator = getattr(provider, "estimate_cost", None)
         estimate = self.limits.estimated_call_cost
         if estimator is not None:
-            estimate = estimator(task, self.limits.output_tokens)
+            estimate = estimator(task, self._output_tokens(writing=writing))
             if estimate is None or not estimate.is_finite() or estimate <= 0:
                 raise WorkflowStop("model_price_unknown")
         return estimate
@@ -147,14 +160,15 @@ class ModelCalls:
         if self.router is not None and self.router_budget is not None:
             estimates = [self.final_review.estimate("", self.limits.output_tokens)
                          if self.final_review is not None and provider is self.final_review.client
-                         else self.router.primary.estimate(task, self.limits.output_tokens)
+                         # Any of these may be the draft, so plan for the longest reply.
+                         else self.router.primary.estimate(task, self._output_tokens(writing=True))
                          for provider, task in tasks]
             if any(estimate is None or not estimate.is_finite() or estimate <= 0 for estimate in estimates):
                 return False
             total = sum((estimate for estimate in estimates if estimate is not None), Decimal(0))
             return self.router_budget.reserved + total <= self.request.max_budget_usd
         try:
-            cost = sum((self._estimate(provider, task) for provider, task in tasks), Decimal(0))
+            cost = sum((self._estimate(provider, task, writing=True) for provider, task in tasks), Decimal(0))
         except WorkflowStop:
             return False
         return self.reserved + cost <= self.request.max_budget_usd
@@ -162,6 +176,8 @@ class ModelCalls:
     def reply[Reply: BaseModel](self, task: str, schema: type[Reply], *,
                                 provider: StructuredModelProvider | None = None) -> Reply:
         seconds = self.time_left()
+        writing = schema is ReportDraft
+        output_tokens = self._output_tokens(writing=writing)
         if self.router is not None and self.router_budget is not None:
             if self.attempts >= self.max_calls:
                 raise WorkflowStop("model_budget_limit")
@@ -174,9 +190,12 @@ class ModelCalls:
                         raise WorkflowStop("model_price_unknown")
                     hold = final_price
                 reply, _ = self.router.route(task, schema, deadline=self.router.retry.clock() + seconds,
-                                             budget=self.router_budget, output_tokens=self.limits.output_tokens,
+                                             budget=self.router_budget, output_tokens=output_tokens,
                                              on_usage=self.record_usage, observe=self.record_routed_event,
-                                             reserve_for_later=hold)
+                                             reserve_for_later=hold,
+                                             # Keep enough time to check what was written.
+                                             call_seconds=max(30, min(WRITER_SECONDS, seconds - TIME_TO_CHECK))
+                                             if writing and self.detailed else 30)
             except ProviderFailure as error:
                 if error.code == FailureCode.DEADLINE:
                     raise WorkflowStop(error.code.value, outcome="timed_out") from None
@@ -184,7 +203,7 @@ class ModelCalls:
             self.time_left()
             return reply
         model = provider if provider is not None else self.model
-        estimate = self._estimate(model, task)
+        estimate = self._estimate(model, task, writing=writing)
         if self.attempts >= self.max_calls or self.reserved + estimate > self.request.max_budget_usd:
             raise WorkflowStop("model_budget_limit")
         self.attempts += 1
@@ -193,7 +212,7 @@ class ModelCalls:
         try:
             bounded = getattr(model, "generate_limited", None)
             if bounded is not None:
-                data, usage = bounded(task, schema, timeout_seconds=seconds, output_tokens=self.limits.output_tokens)
+                data, usage = bounded(task, schema, timeout_seconds=seconds, output_tokens=output_tokens)
             else:
                 data, usage = model.generate_structured(task, schema)
         except ValidationError:
@@ -222,7 +241,11 @@ class ModelCalls:
                            "Seek primary or authoritative sources such as official records, original studies, "
                            "and recognized institutions. Keep at least one viable query per question."
                            + (" Rank the subquestions by setting each priority to high, normal or low."
-                              if self.rank_questions else ""),
+                              if self.rank_questions else "")
+                           + (" The result is a full report. Unless the request is a simple fact, plan 4 to 6 subquestions "
+                              "that cover the direct answer, the numbers and studies behind it, limits and opposing "
+                              "evidence, and practical advice. Send one query to the official documentation of any "
+                              "product or organization the request names." if self.detailed else ""),
             "request": state["request"],
         })
         plan = self.reply(task, ResearchPlan)
@@ -247,6 +270,19 @@ class ModelCalls:
         plan = ResearchPlan.model_validate(state["plan"])
         revision = {}
         edit = state.get("edit")
+        if self.detailed:
+            instruction += PARTS
+            if not edit and not state.get("rejected_findings"):
+                instruction += (
+                    " Write a full research report, not short notes. Start with 2 or 3 answer findings that answer the "
+                    "question directly and say how strong the evidence is. Then write "
+                    f"{DETAILS[self.request.depth]} detail findings for each subquestion the evidence covers. "
+                    "Each one is a paragraph of 2 to 4 sentences about one point. Use the specifics in the evidence: "
+                    "numbers, dates, names, conditions, examples and exceptions. Say where sources differ and where a "
+                    "source only gives an opinion. End with 1 or 2 conclusion findings that say what follows from the "
+                    "evidence and what the reader should do. Do not repeat a point, and do not pad. "
+                    "Return at most 22 findings. Write in the language of the question."
+                )
         if edit:
             instruction += (
                 " The report's owner reviewed the current findings and asked for the changes in edit_notes. "
@@ -442,6 +478,9 @@ def run_research(owner_id: UUID, job_id: UUID, *, store: ResearchStore, search: 
                           retry=router.retry if router is not None and router.allow_recovery else None,
                           strategy=search_strategy,
                           review_sources=quality_review is not None and not legacy_workflow)
+    # A separate final reviewer has a small input limit, and benchmark strategies must stay comparable.
+    calls.detailed = retrieval.long_excerpts = (
+        retrieval.review_sources and search_strategy is None and (router is None or router.final_review is None))
 
     progress = {"actions": len(saved_state.get("actions", [])), "revisions": saved_state.get("revisions", 0)}
 

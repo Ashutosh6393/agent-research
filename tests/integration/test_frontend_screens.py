@@ -216,3 +216,31 @@ def test_depth_sets_the_number_of_rounds(desk, depth, rounds):
 
         saved = session_.scalar(text("SELECT request FROM research_jobs WHERE request->>'query' LIKE 'When did rail%'"))
     assert (saved["depth"], saved["max_iterations"]) == (depth, rounds)
+
+
+def test_full_report_reads_as_a_document(owned_store, desk, monkeypatch):
+    claim = {"confidence": 0.9, "limitations": [], "evidence_ids": ["e1"]}
+    reply = {
+        "report": {"data": {
+            "title": "Is it worth it?", "executive_summary": "Yes.", "methodology": "Searched.", "conclusion": "Use it.",
+            "key_findings": [{**claim, "statement": "Yes, it **saves** money.", "part": "answer"},
+                             {**claim, "statement": "It costs $5.", "part": "detail", "subquestion_id": "q1"},
+                             {**claim, "statement": "One more fact."},
+                             {**claim, "statement": "Use it between tasks.", "part": "conclusion"}],
+            "sections": [{"subquestion_id": "q1", "heading": "What does it *cost*?"}],
+            "comparison_tables": [], "limitations": ["Few studies exist."], "sources": ["s1"], "disagreements": []}},
+        "sources": [{"source_id": "s1", "title": "Price list", "canonical_url": "https://price.example/a"}],
+        "citations": [{"evidence_id": "e1", "source_id": "s1"}],
+        "execution_metadata": {"search_count": 8, "extraction_count": 20, "estimated_cost": None}}
+    desk.submit()
+    desk.work()
+    monkeypatch.setattr("agent_research.frontend.client.Api.report", lambda self, job: reply)
+    page = open_app("job", job=desk.job)
+    headings = [item.value for item in page.subheader]
+    order = ["Summary", "cost", "Other findings", "Conclusion", "Limits", "Sources"]
+    places = [next(i for i, text in enumerate(headings) if word in text) for word in order]
+    assert places == sorted(places)
+    text = [item.value for item in page.text]
+    assert "Yes, it **saves** money. [1]" in text and "Use it between tasks. [1]" in text
+    assert "*cost*" not in "".join(headings)
+    assert "8 searches" in shown(page) and "20 pages" in shown(page)

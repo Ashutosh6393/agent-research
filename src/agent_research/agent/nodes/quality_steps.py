@@ -227,6 +227,7 @@ class QualitySteps:
                            "For a why or comparison question, search for the cause or mechanism behind the difference. "
                            "Prefer primary or authoritative sources such as official records, original studies, "
                            "and recognized institutions. Use a site filter only when the publisher is known. "
+                           "Use different search words from already_tried, and do not send the question itself as a query. "
                            "Return one new query per open question before offering a second. Keep the question IDs.",
             "missing": missing, "already_tried": sorted(retrieval.tried),
         })

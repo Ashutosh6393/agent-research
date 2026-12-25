@@ -21,8 +21,9 @@ from .quality import YEAR, named_years, normalized, passage_terms
 
 INSTITUTIONAL_SUFFIXES = (".gov", ".mil", ".edu", ".gov.uk", ".ac.uk", ".gov.au", ".edu.au", ".gc.ca")
 EXCERPT_SIZE = 500
+LONG_EXCERPT_SIZE = 1200
 # Two excerpts from each of the 30 pages a job may read, so an early round cannot use up a later one's share.
-EXCERPT_CHARS = 30 * 2 * EXCERPT_SIZE
+EXCERPT_CHARS = 30 * 2 * LONG_EXCERPT_SIZE
 SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -93,8 +94,19 @@ def excerpt_starts(text: str, years: set[str], *, terms: set[str] | None = None)
     return starts
 
 
+def excerpt_text(text: str, start: int, next_start: int | None, *, long: bool) -> str:
+    """Take one excerpt. A long one ends at a sentence and stops before the next excerpt."""
+    if not long:
+        return text[start:start + EXCERPT_SIZE].strip()
+    end = min(start + LONG_EXCERPT_SIZE, len(text) if next_start is None else next_start)
+    if end < len(text) and end != next_start:
+        ends = [match.start() for match in SENTENCE_BOUNDARY.finditer(text, start + EXCERPT_SIZE, end)]
+        end = ends[-1] if ends else end
+    return text[start:end].strip()
+
+
 # Shares of the job's time that must be left. The report still needs an evidence check, a draft, and a final check.
-TIME_TO_REPORT = 4 / 9
+TIME_TO_REPORT = 1 / 2
 TIME_FOR_ROUND = 7 / 12
 
 
@@ -102,7 +114,7 @@ class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
                  extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float],
                  retry: RetryPolicy | None = None, *, strategy: SearchStrategy | None = None,
-                 review_sources: bool = False):
+                 review_sources: bool = False, long_excerpts: bool = False):
         self.store = store
         self.owner = owner
         self.job = job
@@ -113,6 +125,7 @@ class Retrieval:
         self.retry = retry
         self.strategy = strategy
         self.review_sources = review_sources
+        self.long_excerpts = long_excerpts
         self.retry_count = 0
         self.search_count = 0
         self.extraction_count = 0
@@ -388,9 +401,12 @@ class Retrieval:
             if not years and self.review_sources and institutional_host(source.canonical_url.host):
                 years = set().union(*years_by_question.values())
             terms = set().union(*(terms_by_question.get(question, set()) for question in questions))
-            for start in excerpt_starts(text, years, terms=terms):
-                size = min(EXCERPT_SIZE, self.excerpt_chars_left)
-                excerpt = text[start:start + size].strip()
+            starts = excerpt_starts(text, years, terms=terms)
+            for start in starts:
+                following = min((other for other in starts if other > start), default=None)
+                # Year rules were written for short excerpts, so those questions keep them.
+                excerpt = excerpt_text(text, start, following, long=self.long_excerpts and not years)
+                excerpt = excerpt[:self.excerpt_chars_left].strip()
                 if excerpt:
                     matches = matching_year_questions(excerpt, years_by_question, source)
                     # A repeated step must produce the same IDs as the rows it already saved.

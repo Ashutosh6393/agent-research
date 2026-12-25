@@ -98,7 +98,7 @@ To return to images that expect `0009_research_run_stage`:
 2. Run `python -m agent_research.deployment.rollback` in the new API image. It prints counts and changes nothing. Go on only when it reports `"ready": true`.
 3. Stop the API, the worker, and any delivery worker. Take a backup. Run the check again.
 4. Run `python -m alembic stamp 0009_research_run_stage` in the new API image. This changes only the version marker. Do not run `alembic downgrade`, because it deletes decisions and delivery records.
-5. Start the older images. Decisions and deliveries stay in the database. The older release cannot show or send them.
+5. Start the older images. Decisions and deliveries stay in the database. The older release cannot show or send them. It also cannot open a full report with sections (saved as format 3). Those open again after you return to the new release.
 
 To come back, stop the older images, run `python -m alembic stamp 0010_report_approval`, and start the new ones. Deliveries listed as `pending` can then be sent, so review them before starting a delivery worker.
 

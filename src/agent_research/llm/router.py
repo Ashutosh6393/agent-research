@@ -54,7 +54,8 @@ class ModelRouter:
                                output_tokens: int = 1200, cancelled: Callable[[], bool] = lambda: False,
                                on_usage: Callable[[ModelUsage], None] = lambda _: None,
                                observe: Callable[[RouteEvent], None] = lambda _: None,
-                               reserve_for_later: Decimal = Decimal(0)) -> tuple[Reply, ModelUsage]:
+                               reserve_for_later: Decimal = Decimal(0),
+                               call_seconds: float = 30) -> tuple[Reply, ModelUsage]:
         def record(event: RouteEvent) -> None:
             self.on_event(event)
             observe(event)
@@ -87,7 +88,7 @@ class ModelRouter:
                     if bounded is None:
                         raw, usage = route.client.generate_structured(task, schema)
                     else:
-                        raw, usage = bounded(task, schema, timeout_seconds=min(30, deadline - started),
+                        raw, usage = bounded(task, schema, timeout_seconds=min(call_seconds, deadline - started),
                                              output_tokens=output_tokens)
                     usage = ModelUsage.model_validate(usage).model_copy(update={
                         "provider": route.provider, "attempt": attempt,

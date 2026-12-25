@@ -1,7 +1,7 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import AnyHttpUrl, AnyUrl, Field, UrlConstraints, model_validator
+from pydantic import AnyHttpUrl, AnyUrl, Field, UrlConstraints, field_validator, model_validator
 
 from .common import NonBlank, ResearchData, Score, Timestamp
 
@@ -79,6 +79,24 @@ class ResearchClaim(ResearchData):
     evidence_ids: Annotated[list[UUID], Field(min_length=1)]
     confidence: Score
     limitations: list[NonBlank] = Field(default_factory=list)
+    # Where the finding belongs in a full report. Left out when unset, so older reports keep the same form.
+    part: Literal["answer", "detail", "conclusion"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    subquestion_id: NonBlank | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @field_validator("part", mode="before")
+    @classmethod
+    def ignore_unknown_part(cls, value: object) -> object:
+        return value if value in ("answer", "detail", "conclusion") else None
+
+    @field_validator("subquestion_id", mode="before")
+    @classmethod
+    def ignore_unusable_subquestion(cls, value: object) -> object:
+        return value if isinstance(value, str) and value.strip() else None
+
+
+class ReportSection(ResearchData):
+    subquestion_id: NonBlank
+    heading: NonBlank
 
 
 class ComparisonTable(ResearchData):
@@ -112,3 +130,4 @@ class ResearchReport(ResearchData):
     sources: list[UUID]
     conclusion: NonBlank
     disagreements: list[Disagreement] = Field(default_factory=list)
+    sections: list[ReportSection] = Field(default_factory=list, exclude_if=lambda value: not value)

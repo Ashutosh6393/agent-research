@@ -208,7 +208,8 @@ class ResearchRepository:
         citations = self.check_report(data)
         execution_id = self._active_execution_id()
         latest = self.session.scalar(select(func.max(ReportRow.version)).where(ReportRow.job_id == self.job.id))
-        format_version = 2 if data.disagreements else DATA_FORMAT_VERSION
+        full = data.sections or any(row.part or row.subquestion_id for row in data.key_findings)
+        format_version = 3 if full else 2 if data.disagreements else DATA_FORMAT_VERSION
         payload = data.model_dump(mode="json", exclude={"disagreements"} if format_version == 1 else None)
         row = ReportRow(job_id=self.job.id, version=(latest or 0) + 1, format_version=format_version, payload=payload,
                         execution_id=execution_id)

@@ -9,40 +9,63 @@ from agent_research.frontend.text import plain, web_link
 
 def show_report(reply: dict[str, Any]) -> None:
     data = reply["report"]["data"]
+    details = reply.get("execution_metadata") or {}
     numbers = {row["source_id"]: number for number, row in enumerate(reply["sources"], 1)}
     source_of = {row["evidence_id"]: row["source_id"] for row in reply["citations"]}
+    findings = data["key_findings"]
 
     def cited(evidence_ids: list[str]) -> str:
         used = sorted({numbers[source_of[key]] for key in evidence_ids if source_of.get(key) in numbers})
-        return "Source " + ", ".join(map(str, used)) if used else "Source not available"
+        return f"[{', '.join(map(str, used))}]" if used else "[source not available]"
 
-    st.subheader(plain(data["title"]))
-    if data["key_findings"]:
-        st.markdown("**Findings**")
-    else:
+    def paragraphs(rows: list[dict[str, Any]]) -> None:
+        for row in rows:
+            st.text(f"{row['statement']} {cited(row['evidence_ids'])}")
+            for note in row.get("limitations", []):
+                st.caption(plain(note))
+
+    def part(name: str) -> list[dict[str, Any]]:
+        return [row for row in findings if row.get("part") == name]
+
+    st.header(plain(data["title"]))
+    facts = [(details.get("search_count"), "search", "searches"), (details.get("extraction_count"), "page read", "pages read"),
+             (len(reply["sources"]), "source cited", "sources cited")]
+    st.caption(" · ".join(f"{count} {one if count == 1 else many}" for count, one, many in facts if count is not None))
+
+    if answers := part("answer"):
+        st.subheader("Summary")
+        paragraphs(answers)
+    elif not findings:
         st.text(data["executive_summary"])
-    for finding in data["key_findings"]:
-        with st.container(border=True):
-            st.text(finding["statement"])
-            st.caption(cited(finding["evidence_ids"]))
-            for note in finding["limitations"]:
-                st.text(note)
+
+    body = [row for row in findings if row.get("part") not in {"answer", "conclusion"}]
+    sections = data.get("sections", [])
+    for section in sections:
+        st.subheader(plain(section["heading"]))
+        paragraphs([row for row in body if row.get("subquestion_id") == section["subquestion_id"]])
+    placed = {section["subquestion_id"] for section in sections}
+    if rest := [row for row in body if row.get("subquestion_id") not in placed]:
+        st.subheader("Other findings" if sections else "Findings")
+        paragraphs(rest)
+
     if data["disagreements"]:
-        st.markdown("**Where sources disagree**")
+        st.subheader("Where sources disagree")
     for dispute in data["disagreements"]:
         with st.container(border=True):
-            for side in dispute["viewpoints"]:
-                st.text(side["statement"])
-                st.caption(cited(side["evidence_ids"]))
+            paragraphs(dispute["viewpoints"])
     for table in data["comparison_tables"]:
         names = [f"{number}. {name}" for number, name in enumerate(table["headings"], 1)]
         st.dataframe([dict(zip(names, row, strict=True)) for row in table["rows"]], hide_index=True)
+
+    if conclusions := part("conclusion"):
+        st.subheader("Conclusion")
+        paragraphs(conclusions)
     if data["limitations"]:
-        st.markdown("**Limits**")
+        st.subheader("Limits")
         for note in data["limitations"]:
-            st.text(note)
+            st.text(f"• {note}")
     if reply["sources"]:
-        st.markdown("**Sources**")
+        st.subheader("Sources")
     for row in reply["sources"]:
         link = web_link(row["canonical_url"])
         number, title = numbers[row["source_id"]], row["title"]
@@ -53,7 +76,6 @@ def show_report(reply: dict[str, Any]) -> None:
             st.text(link[1])
     with st.expander("How this was made"):
         st.text(data["methodology"])
-        details = reply.get("execution_metadata") or {}
         cost = details.get("estimated_cost")
         if cost is not None:
             st.text(f"Cost: ${cost}")
