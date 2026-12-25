@@ -198,3 +198,9 @@ def test_admin_page_is_for_admins_only(desk):
     page = open_app("admin")
     values = {item.label: item.value for item in page.metric}
     assert values["Waiting to start"] == "1" and values["Known cost"] == "$0"
+
+
+def test_demo_says_its_answers_are_samples(desk, monkeypatch):
+    assert "Sample answers" not in shown(open_app())
+    monkeypatch.setenv("AGENT_RESEARCH_DEMO", "true")
+    assert "Sample answers" in shown(open_app())

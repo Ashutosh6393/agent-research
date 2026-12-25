@@ -66,7 +66,9 @@ uv sync --locked --group frontend
 uv run --offline --locked --no-sync python -m scripts.run_frontend_local
 ```
 
-It starts Keycloak, the API, a worker with fixed replies, and the screens at `http://localhost:8501`. The first start can take a few minutes. The two test people are in `scripts/fixtures/frontend-realm.json`. `admin` has the admin role and `researcher` does not. It needs the image `quay.io/keycloak/keycloak:26.8.4`.
+**This is a demo.** Every question gets the same sample report. For real answers, install the page reader too with `uv sync --locked --group frontend --group worker`, then add `--live`. That uses the Tavily and Cloudflare keys in `.env`, so each question costs money (up to $0.50 for models, plus Tavily searches). Reports are deleted when it stops.
+
+It starts Keycloak, the API, a worker, and the screens at `http://localhost:8501`. The first start can take a few minutes. The two test people are in `scripts/fixtures/frontend-realm.json`. `admin` has the admin role and `researcher` does not. It needs the image `quay.io/keycloak/keycloak:26.8.4`.
 
 **Set it up for real use:**
 

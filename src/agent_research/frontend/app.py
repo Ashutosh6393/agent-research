@@ -1,5 +1,7 @@
 """Start the screens with `streamlit run src/agent_research/frontend/app.py`."""
 
+import os
+
 import streamlit as st
 
 from agent_research.frontend import session
@@ -26,6 +28,8 @@ def main() -> None:
         with st.sidebar:
             st.text(session.user_name())
             st.button("Sign out", on_click=st.logout, type="tertiary")
+        if os.environ.get("AGENT_RESEARCH_DEMO") == "true":
+            st.warning("Sample answers. This demo returns the same report for every question.")
         page.run()
 
 

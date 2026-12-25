@@ -1,9 +1,12 @@
-"""Run the screens with a real Keycloak sign-in and fixed research replies.
+"""Run the screens with a real Keycloak sign-in.
 
-Needs Docker and the test database and Redis addresses. Nothing here calls a paid service.
+By default every question gets the same sample report and nothing calls a paid service.
+`--live` uses the Tavily and Cloudflare keys in .env. Each question then costs real money.
+Needs Docker and the test database and Redis addresses. All data is deleted when it stops.
 The two test people are in scripts/fixtures/frontend-realm.json.
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -21,6 +24,12 @@ from sqlalchemy import text
 
 from agent_research.config import Settings
 from agent_research.deployment.api import create_service
+from agent_research.llm.cloudflare import create_cloudflare_router
+from agent_research.reliability.breaker import PostgresProviderBreaker
+from agent_research.research.services.store import ResearchStore
+from agent_research.tools.extraction.reader import PageExtractor
+from agent_research.tools.search.tavily import create_tavily_provider
+from agent_research.workers.__main__ import provider_settings, serve
 from agent_research.workers.postgres import PostgresResearchWorker
 from scripts.record_workflow_baseline import temporary_store
 from scripts.run_recovery_offline import local_url
@@ -61,20 +70,34 @@ client_kwargs = {{ scope = "openid profile", code_challenge_method = "S256" }}
     return path
 
 
-def work(store, stop: Event) -> None:
+def sample_worker(store: ResearchStore) -> PostgresResearchWorker:
     model, search, extractor, _ = fixed_rail_providers()
-    worker = PostgresResearchWorker(store, model=model, search=search, extractor=extractor)
-    # The pause leaves time to see a job waiting.
-    while not stop.wait(4):
-        worker.run_once()
+    return PostgresResearchWorker(store, model=model, search=search, extractor=extractor)
+
+
+def live_worker(store: ResearchStore, settings: Settings) -> PostgresResearchWorker:
+    """Match the production worker. Building it checks the settings and calls nothing."""
+    key = provider_settings(settings)
+    router = create_cloudflare_router(settings, breaker=PostgresProviderBreaker(store.sessions))
+    return PostgresResearchWorker(store, router=router, search=create_tavily_provider(api_key=key),
+                                  extractor=PageExtractor(), quality_review=router.primary.client)
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="Use real search and models. This costs money.")
+    live = parser.parse_args().live
     redis = os.environ.get("AGENT_RESEARCH_TEST_REDIS_URL")
     if not redis:
         raise SystemExit("Set AGENT_RESEARCH_TEST_REDIS_URL first.")
     stop = Event()
     with temporary_store(local_url()) as (store, _), tempfile.TemporaryDirectory() as folder:
+        if live:
+            providers = Settings(_env_file=ROOT / ".env")  # type: ignore[unexpected-keyword]
+            store = ResearchStore(store.sessions, settings=providers)
+            worker = live_worker(store, providers)
+        else:
+            worker = sample_worker(store)
         subprocess.run(["docker", "run", "--rm", "-d", "--name", KEYCLOAK, "--pull", "never",
                         "-e", "JAVA_OPTS_KC_HEAP=-Xms64m -Xmx512m", "-p", "127.0.0.1:58082:8080", "-v", f"{REALM}:/opt/keycloak/data/import/realm.json:ro",
                         IMAGE, "start-dev", "--import-realm"], check=True, stdout=subprocess.DEVNULL)
@@ -93,16 +116,20 @@ def main() -> int:
                                 database_url=engine.url.render_as_string(hide_password=False))
             server = uvicorn.Server(uvicorn.Config(create_service(settings=settings), host="127.0.0.1", port=API_PORT,
                                                    access_log=False, log_level="warning"))
-            threads = [Thread(target=server.run), Thread(target=work, args=(store, stop))]
+            threads = [Thread(target=server.run),
+                       # The pause leaves time to see a job waiting.
+                       Thread(target=serve, args=(worker, stop, lambda: True), kwargs={"poll_seconds": 1 if live else 4})]
             for thread in threads:
                 thread.start()
             wait_for(f"http://127.0.0.1:{API_PORT}/health/live")
+            print("LIVE: questions cost real money." if live else "DEMO: every question gets the same sample report.")
             print(f"Open http://localhost:{SCREEN_PORT} (press Ctrl+C to stop)", flush=True)
             return subprocess.run(
                 [sys.executable, "-m", "streamlit", "run", "src/agent_research/frontend/app.py",
                  "--server.port", str(SCREEN_PORT), "--server.address", "localhost",
                  "--secrets.files", str(secrets_file(folder))],
-                cwd=ROOT, env=os.environ | {"AGENT_RESEARCH_API_URL": f"http://127.0.0.1:{API_PORT}"}).returncode
+                cwd=ROOT, env=os.environ | {"AGENT_RESEARCH_API_URL": f"http://127.0.0.1:{API_PORT}",
+                                             "AGENT_RESEARCH_DEMO": "" if live else "true"}).returncode
         except KeyboardInterrupt:
             return 0
         finally:
