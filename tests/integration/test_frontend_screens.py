@@ -204,3 +204,15 @@ def test_demo_says_its_answers_are_samples(desk, monkeypatch):
     assert "Sample answers" not in shown(open_app())
     monkeypatch.setenv("AGENT_RESEARCH_DEMO", "true")
     assert "Sample answers" in shown(open_app())
+
+
+@pytest.mark.parametrize(("depth", "rounds"), [("quick", 1), ("standard", 2), ("deep", 3)])
+def test_depth_sets_the_number_of_rounds(desk, depth, rounds):
+    app = open_app()
+    app.segmented_control(key="depth").set_value(depth)
+    app = ask(app)
+    with desk.store.sessions() as session_:
+        from sqlalchemy import text
+
+        saved = session_.scalar(text("SELECT request FROM research_jobs WHERE request->>'query' LIKE 'When did rail%'"))
+    assert (saved["depth"], saved["max_iterations"]) == (depth, rounds)

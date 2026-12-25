@@ -91,6 +91,11 @@ def excerpt_starts(text: str, years: set[str], *, terms: set[str] | None = None)
     return starts
 
 
+# Shares of the job's time that must be left. The report still needs an evidence check, a draft, and a final check.
+TIME_TO_REPORT = 4 / 9
+TIME_FOR_ROUND = 7 / 12
+
+
 class Retrieval:
     def __init__(self, store: ResearchStore, owner: UUID, job: UUID, search: SearchProvider,
                  extractor: ContentExtractor, limits: RunLimits, time_left: Callable[[], float],
@@ -151,6 +156,9 @@ class Retrieval:
         self.evidence_by_content = {key: [Evidence.model_validate(item) for item in rows]
                                     for key, rows in state["evidence"].items()}
         self.excerpt_chars_left = state["excerpt_chars_left"]
+
+    def has_time(self, share: float) -> bool:
+        return self.time_left() > self.limits.seconds * share
 
     def find(self, state: ResearchState) -> dict:
         plan = ResearchPlan.model_validate(state["plan"])
@@ -325,6 +333,11 @@ class Retrieval:
                 continue
             if self.extraction_count >= self.limits.pages:
                 issues.append("page_limit")
+                continue
+            if not self.has_time(TIME_TO_REPORT):
+                # Only skip pages at the end, so saved calls keep their positions after a restart.
+                if "time_limit" not in issues:
+                    issues.append("time_limit")
                 continue
             try:
                 source = self._extract(result)

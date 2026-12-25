@@ -22,7 +22,7 @@ from .quality import eligible_assessments, find_quote, measure_coverage, named_y
 from .quality import resolve_review_quotes
 from .quality import verify_claim_reviews
 from .reporting import MODEL_LINK, ReportDraft, verify_draft
-from .retrieve import Retrieval, institutional_host
+from .retrieve import TIME_FOR_ROUND, Retrieval, institutional_host
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +218,9 @@ class QualitySteps:
         if (not self.allow_follow_up or not missing or retrieval.rounds >= self.calls.request.max_iterations
                 or retrieval.search_count >= retrieval.limits.searches
                 or retrieval.extraction_count >= retrieval.limits.pages):
+            return []
+        if not retrieval.has_time(TIME_FOR_ROUND):
+            issues.append("time_limit")
             return []
         follow_up_task = json.dumps({
             "instruction": "Search for the exact missing fact, including any named year or example. "

@@ -402,6 +402,10 @@ Settings can lower the time, spend, search, page, and round limits, but cannot r
 
 Before each model call, the app holds the highest expected cost. If that would pass the limit, the call is not made. Holds are not released when a call costs less, so the spend estimate stays on the safe side.
 
+**Time for the report.** A job stops reading pages or choosing actions when 80 of its 180 seconds are left, and starts another round only with more than 105 left. It then writes from the evidence it has, and the report is marked `partial`.
+
+**Depth.** In the frontend, Quick searches once, Standard up to twice, and Deep up to three times. API callers set `max_iterations`.
+
 ## 11. Security
 
 | Risk | Protection |

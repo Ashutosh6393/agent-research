@@ -108,6 +108,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Waiting is not working.** `resume_seconds` holds the working time left during a pause. Decisions lock the run row, so the first one wins.
 - **Report after saving.** Journal changes that people watch go through `_recorded` and `_notice`, which log and trace only after the commit. New trace names and values must be listed in `observability/runtime.py`.
 - **Limits only go down.** The caps are 3 rounds, 15 searches, 30 pages, 180 seconds, and $0.50. Settings can lower them.
+- **Save time for the report.** `Retrieval.has_time` stops page reading, new rounds, and new actions while there is still time to write. Check it before adding any slow step. It may only skip calls at the end of a step.
 - **Spend before a job exists still counts.** A routing call is saved with the job as a `question:model:N` attempt, and the worker starts with that amount held.
 - **Internal documents are test-only.** The production worker and API pass no document reader. A real source needs its own approval.
 - **Check access again.** `guardrails/access.py` covers every document a job read, before each step, report, draft, approval, edit, and send. It refuses when no reader is set. Pass `documents` to `create_app` and `DeliveryWorker` too, not only to the research worker.

@@ -27,7 +27,7 @@ from agent_research.tools.search.normalize import clean_query, clean_url
 
 from .quality import normalized
 from .quality_steps import Calls
-from .retrieve import Retrieval
+from .retrieve import TIME_TO_REPORT, Retrieval
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,8 @@ class ActionSteps:
         state: ResearchState = {**saved, "evidence": saved.get("evidence", []), "hits": saved.get("hits", []),
                                 "actions": saved.get("actions", [])}
         kept = {"evidence": state["evidence"], "hits": state["hits"], "actions": state["actions"]}
+        if not self.retrieval.has_time(TIME_TO_REPORT):
+            return kept | _stop(state, "time_limit")
         plan = ResearchPlan.model_validate(state["plan"])
         questions = {item.id: item.question
                      for item in sorted(plan.sub_questions, key=lambda item: PRIORITY[item.priority])}

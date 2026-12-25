@@ -5,6 +5,7 @@ import streamlit as st
 from agent_research.frontend import session
 
 DEPTH = {"quick": "Quick", "standard": "Standard", "deep": "Deep"}
+ROUNDS = {"quick": 1, "standard": 2, "deep": 3}
 
 
 def send(body: dict, *, approval: bool) -> dict:
@@ -25,7 +26,8 @@ with st.form("ask"):
     question = st.text_area("Question", key="question", max_chars=5000, height=120,
                             placeholder="When did rail service stop, and why?")
     left, right = st.columns(2)
-    depth = left.segmented_control("Depth", list(DEPTH), default="standard", format_func=DEPTH.__getitem__, key="depth")
+    depth = left.segmented_control("Depth", list(DEPTH), default="standard", format_func=DEPTH.__getitem__, key="depth",
+                               help="How many times it may search: once, twice, or three times.")
     budget = right.slider("Spending limit", 0.05, 0.50, 0.50, 0.05, format="$%.2f", key="budget",
                           help="The research stops before it would pass this amount.")
     approval = False
@@ -38,7 +40,9 @@ if sent and not question.strip():
 elif sent:
     with session.problems_shown():
         with st.spinner("Sending your question"):
-            reply = send({"query": question.strip(), "depth": depth or "standard", "max_budget_usd": f"{budget:.2f}"},
+            depth = depth or "standard"
+            reply = send({"query": question.strip(), "depth": depth, "max_iterations": ROUNDS[depth],
+                          "max_budget_usd": f"{budget:.2f}"},
                          approval=approval)
         if "answer" in reply:
             st.subheader("Answer")
