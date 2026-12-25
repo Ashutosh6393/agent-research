@@ -8,7 +8,7 @@ from pydantic import SecretStr
 
 from agent_research.api.routes.research import Authenticate
 from agent_research.config import Settings
-from agent_research.deployment.oidc import authenticate_keycloak, keycloak_keys
+from agent_research.deployment.oidc import authenticate_keycloak, keycloak_admin, keycloak_keys
 from agent_research.deployment.redis import create_redis_client
 from agent_research.guardrails.rate_limit import RedisEval, RedisSubmissionLimit
 from agent_research.llm.cloudflare import create_cloudflare_router
@@ -70,6 +70,7 @@ def create_service(*, settings: Settings | None = None) -> FastAPI:
     _enable_direct_answers(app, settings)
     if keys is not None and issuer and audience:
         app.state.authenticate = authenticate_keycloak(issuer, audience, keys, app.state.session_factory)
+        app.state.is_admin = keycloak_admin(issuer, audience, keys)
     original = app.router.lifespan_context
 
     @asynccontextmanager

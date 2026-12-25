@@ -72,7 +72,10 @@ After every step, the worker saves a checkpoint. If it stops, another worker con
 
 ```mermaid
 flowchart LR
-    Caller([Caller]) --> API[FastAPI service]
+    Person([Person]) --> UI[Streamlit frontend]
+    UI -->|Sign in with OAuth| KC
+    UI -->|The person's token| API
+    Caller([Other caller]) --> API[FastAPI service]
     API -->|Check token| KC[Keycloak keys]
     API -->|Count requests| Redis[(Redis)]
     API -->|Jobs and reports| PG[(PostgreSQL)]
@@ -90,6 +93,7 @@ flowchart LR
 
 | Part | Job | Main code |
 |---|---|---|
+| Frontend | Screens for research, approval, and admins. It can reach only the API and Keycloak. | `frontend/` |
 | API | Checks callers, saves jobs, returns results. It does no research. | `api/`, `main.py`, `deployment/api.py` |
 | Research worker | Claims one job at a time and runs the workflow | `workers/postgres.py`, `research/services/run.py` |
 | Delivery worker | Sends approved reports. Not started in production. | `workers/delivery.py` |
@@ -112,6 +116,8 @@ Every endpoint except health needs a bearer token. A job that belongs to someone
 | `GET /api/v1/research/{job_id}/draft` | Return the latest draft for approval | `200`, `403`, `404` |
 | `POST /api/v1/research/{job_id}/review` | Approve, request edits, or reject | `200`, `403`, `404`, `409` |
 | `POST /api/v1/research/{job_id}/cancel` | Ask for the job to stop | `202`, `404` |
+| `GET /api/v1/me` | Say whether the caller is an admin and which features are on | `200` |
+| `GET /api/v1/admin/overview` | Job counts, queue, provider state, and cost. No questions or users. | `200`, `403` |
 | `GET /health/live` | Is the process running? | `200` |
 | `GET /health/ready` | Is the database ready and on the right schema? | `200`, `503` |
 
@@ -402,6 +408,8 @@ Before each model call, the app holds the highest expected cost. If that would p
 |---|---|
 | Unknown caller | Keycloak token with checked signature, issuer, audience, and expiry. The identity must also be linked to a local user. |
 | Reading another user's job | Every store call takes the owner's ID. Other people's jobs return `404`. |
+| Someone opens the admin page without the role | The API checks the `admin` role in the signed token. Hiding the page is only for comfort. |
+| Report text tries to add links or images to the page | The frontend shows it as plain text. Only `http` and `https` source links open. |
 | Too many or too large requests | Redis rate limit, body limit, and fixed caps on each job |
 | A web page gives the model instructions (prompt injection) | Page text is sent as data, apart from instructions. Known attack phrases are removed. The model has no tool that can send or approve anything. |
 | The model asks for an unsafe tool | Only four tools exist, and each input is checked before it runs |
@@ -454,12 +462,13 @@ See the [operations guide](operations.md) for alerts and commands.
 
 ## 14. Deployment
 
-The API and worker are separate Docker images built from one codebase. Both wait until the database is on the expected migration. You can add workers without changing code, because each job is locked while it is claimed.
+The API, worker, and frontend are separate Docker images built from one codebase. The frontend image has no database or model code. The API and worker wait until the database is on the expected migration. You can add workers without changing code, because each job is locked while it is claimed.
 
 GitHub Actions runs the evaluation and release checks. New features are turned on one at a time. Before going back to an older release, a read-only check confirms that no job would be handled wrongly. The [operations guide](operations.md) has the steps.
 
 ## 15. Known limits
 
+- **Sign-in is not renewed.** When the access token ends, the frontend asks the person to sign in again.
 - **Callers must poll.** There is no webhook or live progress stream.
 - **One worker process runs one job at a time.** Add workers to run more jobs at once.
 - **Live quality is not proven by these checks.** They use saved replies.

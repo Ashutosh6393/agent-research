@@ -6,11 +6,11 @@ The rules above (phase order, plan first, test first, how to talk to the user) c
 
 ## What this is
 
-An API that takes a research question and returns a job ID. A separate worker searches the web, reads pages, checks the evidence, and saves a cited report. Python 3.12+, uv, FastAPI, LangGraph, PostgreSQL, Redis. No dashboard.
+An API that takes a research question and returns a job ID. A separate worker searches the web, reads pages, checks the evidence, and saves a cited report. Python 3.12+, uv, FastAPI, LangGraph, PostgreSQL, Redis. A separate Streamlit frontend calls the API.
 
 ## Current work
 
-The nine blueprint phases are built and checked offline. The next work is the **architecture update**, also in nine phases. Read these before planning or coding:
+The nine blueprint phases and the nine **architecture update** phases are built and checked offline. The frontend is recorded in `implementations/frontend/`. Read these before planning or coding:
 
 - `implementations/architecture-update/PLAN.md` for the phase order and open decisions
 - `implementations/architecture-update/DESIGN.md` for the target workflow
@@ -24,7 +24,8 @@ The nine blueprint phases are built and checked offline. The next work is the **
 Run from the project root in PowerShell. If `uv run` hits a cache permission error, use `.venv/Scripts/python.exe -m ...` instead.
 
 ```powershell
-# Install (add --group worker --group evaluation for the page reader and the DeepEval checks)
+# Install (add --group worker --group evaluation for the page reader and the DeepEval checks,
+# and --group frontend for the screens and their tests)
 uv sync --locked
 
 # Unit tests, one file, one test
@@ -47,6 +48,9 @@ uv run --offline --locked --no-sync python -m scripts.run_research_offline --cas
 uv run --offline --locked --no-sync python -m scripts.run_recovery_offline --case restart-after-search
 uv run --offline --locked --no-sync python -m scripts.run_actions_offline --case compare
 uv run --offline --locked --no-sync python -m scripts.run_approval_offline
+
+# The screens with a real Keycloak sign-in and fixed replies (needs Docker, the test database, and Redis)
+uv run --offline --locked --no-sync python -m scripts.run_frontend_local
 
 # Compare the workflow with its saved baseline (needs the test database)
 uv run --offline --locked --no-sync python -m scripts.record_workflow_baseline
@@ -92,6 +96,7 @@ Each database test creates its own schema and drops it afterwards, so separate p
 | `guardrails/` | Tool allowlist, untrusted page text, submission limits |
 | `evaluation/` | Offline scoring, saved baselines, benchmark data |
 | `deployment/` | Production API factory, Keycloak sign-in, Redis, health |
+| `frontend/` | Streamlit screens. Calls the API over HTTP and imports nothing else from this package |
 | `observability/` | OpenTelemetry and Langfuse with safe fields only |
 
 ## Rules that are easy to break
@@ -107,6 +112,8 @@ Each database test creates its own schema and drops it afterwards, so separate p
 - **Internal documents are test-only.** The production worker and API pass no document reader. A real source needs its own approval.
 - **Check access again.** `guardrails/access.py` covers every document a job read, before each step, report, draft, approval, edit, and send. It refuses when no reader is set. Pass `documents` to `create_app` and `DeliveryWorker` too, not only to the research worker.
 - **IDs must survive a retry.** A step can run again after its rows were saved. Build evidence IDs from the source and position, never at random.
+- **Screens show untrusted text.** Reports hold model and web text. Use `st.text`, or `plain()` where Streamlit reads Markdown. Never turn on unsafe HTML.
+- **Admin is a token role.** `deployment/oidc.py` reads it after the normal token checks. Hiding a page is not protection. Admin replies hold counts only.
 - **Ownership.** Store and repository calls take `owner_id`. A job the caller does not own returns 404.
 - **Page text is data.** Pass evidence to a model through `safe_evidence`. Keep prompts, replies, page text, and keys out of logs and traces.
 - **Model replies are suggestions.** App code checks evidence IDs, quotes, and coverage before anything is published.

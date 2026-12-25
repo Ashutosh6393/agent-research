@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException
 from agent_research.api.errors import error_response
 from agent_research.api.middleware import configure_request_logging, identify_request
 
+from agent_research.api.routes.account import router as account_router
 from agent_research.api.routes.health import router as health_router
 from agent_research.api.routes.questions import router as questions_router
 from agent_research.api.routes.research import Authenticate, router as research_router
@@ -50,6 +51,8 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
     if submission_limit is None and redis_eval is not None:
         submission_limit = RedisSubmissionLimit(redis_eval, limit=settings.submission_limit_per_minute)
     app.state.submission_limit = submission_limit
+    # Nobody is an admin until a deployment supplies a check for it.
+    app.state.is_admin = None
     app.state.research_store = research_store
     # Direct answers stay off until a deployment supplies a model router.
     app.state.question_router = None
@@ -87,5 +90,6 @@ def create_app(*, settings: Settings | None = None, readiness_probe: Callable[[]
 
     app.include_router(health_router)
     app.include_router(research_router)
+    app.include_router(account_router)
     app.include_router(questions_router)
     return app

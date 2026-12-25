@@ -13,6 +13,10 @@ RUN --mount=type=cache,id=agent-research-uv,target=/root/.cache/uv uv sync --loc
 FROM build AS worker-build
 RUN --mount=type=cache,id=agent-research-uv,target=/root/.cache/uv uv sync --locked --no-dev --group worker --no-editable
 
+# The frontend gets only its own packages, so it has no database or model code.
+FROM build AS frontend-build
+RUN --mount=type=cache,id=agent-research-uv,target=/root/.cache/uv rm -rf .venv && uv sync --locked --only-group frontend
+
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
@@ -28,3 +32,12 @@ CMD ["python", "-m", "uvicorn", "agent_research.deployment.api:create_service", 
 FROM runtime AS worker
 COPY --from=worker-build /app/.venv /app/.venv
 CMD ["python", "-m", "agent_research.workers"]
+
+FROM runtime AS frontend
+ENV PYTHONPATH=/app/src HOME=/tmp
+COPY --from=frontend-build /app/.venv /app/.venv
+COPY .streamlit/config.toml ./.streamlit/config.toml
+COPY src/agent_research/__init__.py ./src/agent_research/__init__.py
+COPY src/agent_research/frontend ./src/agent_research/frontend
+EXPOSE 8501
+CMD ["python", "-m", "streamlit", "run", "src/agent_research/frontend/app.py", "--server.address", "0.0.0.0"]

@@ -22,11 +22,17 @@ router = APIRouter()
 Authenticate = Callable[[str], UUID | None]
 
 
-def _caller(request: Request) -> UUID:
-    header = request.headers.get("Authorization", "")
-    scheme, _, token = header.partition(" ")
-    authenticate: Authenticate | None = request.app.state.authenticate
+def bearer_token(request: Request) -> str | None:
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
     if scheme.casefold() == "bearer" and token and len(token) <= 8192 and not any(char.isspace() for char in token):
+        return token
+    return None
+
+
+def _caller(request: Request) -> UUID:
+    token = bearer_token(request)
+    authenticate: Authenticate | None = request.app.state.authenticate
+    if token is not None:
         owner = authenticate(token) if authenticate is not None else None
         if isinstance(owner, UUID):
             return owner
@@ -59,6 +65,11 @@ REVIEW_ERRORS = {
 def _job_view(job) -> dict:
     return {"job_id": job.id, "research_id": job.id, "status": job.status,
             "created_at": job.created_at, "updated_at": job.updated_at}
+
+
+def _titled_view(job) -> dict:
+    """Jobs saved before requests were stored have no question."""
+    return {**_job_view(job), "query": (job.request or {}).get("query")}
 
 
 def limit_error(request: Request, owner: UUID) -> JSONResponse | None:
@@ -132,7 +143,7 @@ def list_research_jobs(owner: Owner, store: Store, request: Request,
         return error_response(request, 422, "invalid_date_range", "The start must be before the end.")
     jobs = store.list_jobs(owner, offset=(page - 1) * page_size, limit=page_size + 1, status=status,
                            created_from=created_from, created_before=created_before)
-    return {"items": [_job_view(job) for job in jobs[:page_size]], "page": page, "page_size": page_size,
+    return {"items": [_titled_view(job) for job in jobs[:page_size]], "page": page, "page_size": page_size,
             "has_more": len(jobs) > page_size}
 
 
@@ -152,7 +163,7 @@ def status(job_id: UUID, owner: Owner, store: Store):
     elif job.status in {"completed", "partial", "rejected", "expired"}:
         current_stage, progress = "finished", 100
     error = STATUS_ERRORS.get(job.status)
-    return {**_job_view(job), "current_stage": current_stage, "progress": progress,
+    return {**_titled_view(job), "current_stage": current_stage, "progress": progress,
             "error": {"code": error} if error else None, **extra}
 
 

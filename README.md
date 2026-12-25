@@ -22,6 +22,8 @@ Phase 8 scores research reports for citation support, coverage, source quality, 
 
 Phase 9 adds separate Docker targets for the API and worker. It includes local release checks and a test stack with fixed providers. See the [operations guide](docs/operations.md).
 
+The frontend lets people sign in with Keycloak, ask questions, follow progress, approve drafts, and read cited reports. Admins also see queue health and cost. See [Run the frontend](docs/operations.md#run-the-frontend).
+
 The [system design](docs/system-design.md) explains how all the parts fit together, with diagrams.
 
 ## Model gateway
@@ -142,7 +144,7 @@ agent-research is a modular monolith (one codebase with clear parts). FastAPI ac
 | Safety and evaluation | Pydantic, Python rules, DeepEval, DeepTeam, and pytest |
 | Logs and deployment | Langfuse, OpenTelemetry, Docker, and GitHub Actions |
 
-The first release exposes an API for research jobs and reports. Streaming progress comes later. The first release has no dashboard.
+The first release exposes an API for research jobs and reports. Streaming progress comes later. A separate Streamlit frontend uses that API.
 
 ## Phase order
 

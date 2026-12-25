@@ -1,0 +1,56 @@
+{
+  "realm": "agent-research-frontend",
+  "enabled": true,
+  "sslRequired": "external",
+  "users": [
+    {
+      "id": "7a1d3f56-0c0e-4a55-9a51-5a0f3a7f0001",
+      "username": "researcher",
+      "firstName": "Local",
+      "lastName": "Researcher",
+      "email": "researcher@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{"type": "password", "value": "fixture-local-only", "temporary": false}]
+    },
+    {
+      "id": "7a1d3f56-0c0e-4a55-9a51-5a0f3a7f0002",
+      "username": "admin",
+      "firstName": "Local",
+      "lastName": "Admin",
+      "email": "admin@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{"type": "password", "value": "fixture-local-only", "temporary": false}],
+      "clientRoles": {"agent-research-api": ["admin"]}
+    }
+  ],
+  "roles": {"client": {"agent-research-api": [{"name": "admin"}]}},
+  "clients": [
+    {
+      "clientId": "agent-research-api",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "agent-research-frontend",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "fixture-local-only",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8501/oauth2callback"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.lifespan": "1800",
+        "post.logout.redirect.uris": "http://localhost:8501/*"
+      },
+      "protocolMappers": [
+        {"name": "api-audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.custom.audience": "agent-research-api", "access.token.claim": "true", "id.token.claim": "false"}}
+      ]
+    }
+  ]
+}

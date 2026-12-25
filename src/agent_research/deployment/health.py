@@ -46,6 +46,12 @@ def queue_health(engine: Engine) -> dict:
             "providers": providers}
 
 
+def job_counts(engine: Engine) -> dict[str, int]:
+    with engine.connect() as connection:
+        rows = connection.execute(select(JobRow.status, func.count()).group_by(JobRow.status))
+        return {status: count for status, count in rows}
+
+
 def model_spend(engine: Engine) -> dict:
     actual = RunAttemptRow.actual
     with engine.connect() as connection:

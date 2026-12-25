@@ -37,6 +37,11 @@ dev = [
 worker = ["trafilatura"]
 # DeepTeam imports sentry-sdk even when error reporting is off.
 evaluation = ["deepeval", "deepteam", "sentry-sdk"]
+frontend = [
+    "authlib>=1.10.0",
+    "httpx>=0.28.1",
+    "streamlit>=1.69.0",
+]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src"]

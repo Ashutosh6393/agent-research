@@ -51,7 +51,7 @@ class ResearchStore:
     def get_job_status(self, owner_id: UUID, job_id: UUID) -> tuple[JobRow, str | None, dict]:
         statement = select(JobRow, RunRow.current_stage, RunRow.id, RunRow.approval_required).outerjoin(RunRow, RunRow.job_id == JobRow.id).where(
             JobRow.user_id == owner_id, JobRow.id == job_id,
-        ).options(load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at))
+        ).options(load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at, JobRow.request))
         with self.sessions() as session:
             result = session.execute(statement).one_or_none()
             if result is None:
@@ -72,7 +72,7 @@ class ResearchStore:
     def list_jobs(self, owner_id: UUID, *, offset: int, limit: int, status: str | None,
                   created_from: datetime | None, created_before: datetime | None) -> list[JobRow]:
         statement = select(JobRow).where(JobRow.user_id == owner_id).options(
-            load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at),
+            load_only(JobRow.id, JobRow.status, JobRow.created_at, JobRow.updated_at, JobRow.request),
         )
         if status is not None:
             statement = statement.where(JobRow.status == status)

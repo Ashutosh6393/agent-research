@@ -3,7 +3,7 @@
 ## Follow the engineering blueprint
 
 - Use `implementations/BLUEPRINT.txt` as the implementation contract. Follow its nine phases in order. See `implementations/PLAN.md` and `implementations/DESIGN.md` for how it maps to this repo.
-- Build one modular codebase under `src/agent_research/`. Use FastAPI and a separate worker process. Use one LangGraph research workflow with subquestions and evidence. The first release has no dashboard.
+- Build one modular codebase under `src/agent_research/`. Use FastAPI and a separate worker process. Use one LangGraph research workflow with subquestions and evidence. The user added a Streamlit frontend on 2026-12-25. It calls the API like any other caller and signs people in with OAuth.
 - Use OpenAI first. Keep the secondary provider behind the model interface. Use Tavily for search, HTTPX and Trafilatura for extraction, PostgreSQL for business records and separate graph checkpoints, and Redis for rate limits.
 - Write new tests in pytest. Use DeepEval for quality, DeepTeam for defensive checks, and Langfuse and OpenTelemetry for tracing and metrics. Use Docker and GitHub Actions for release work. Introduce tools in their planned phase.
 - The prototype and its archived phase notes are reuse references. Replace behavior that conflicts with the blueprint in the phase that owns it. Keep working tests for behavior that still belongs in agent-research.

@@ -57,6 +57,28 @@ Start a local Keycloak dev instance on loopback and create a test realm and user
 - Apply migrations. Add a row to `oidc_identities` with the exact issuer, Keycloak user ID as `subject`, and an existing `users.id` as `user_id`. Only linked users can call the API. To remove app access, remove the link. This leaves the user's research records in place.
 - Send the signed access token in the `Authorization: Bearer` header. A token for a different API gets `401`. FastAPI fetches public keys from the configured realm. It uses no Keycloak admin credentials.
 
+## Run the frontend
+
+**Try it locally.** Set `AGENT_RESEARCH_TEST_DATABASE_URL` and `AGENT_RESEARCH_TEST_REDIS_URL`, then run:
+
+```powershell
+uv sync --locked --group frontend
+uv run --offline --locked --no-sync python -m scripts.run_frontend_local
+```
+
+It starts Keycloak, the API, a worker with fixed replies, and the screens at `http://localhost:8501`. The first start can take a few minutes. The two test people are in `scripts/fixtures/frontend-realm.json`. `admin` has the admin role and `researcher` does not. It needs the image `quay.io/keycloak/keycloak:26.8.4`.
+
+**Set it up for real use:**
+
+1. In Keycloak, create a confidential client for the frontend. Allow only the authorization code flow, require PKCE with `S256`, and set the exact redirect address `https://<frontend>/oauth2callback`.
+2. Add the API audience to its access tokens, as described above.
+3. Choose how long the access token lasts for this client. The frontend cannot renew it, and Keycloak's default is 5 minutes. A longer time means fewer sign-ins, but a removed admin role also lasts longer. Removing the `oidc_identities` link always works at once.
+4. For admins, create a client named after `AGENT_RESEARCH_OIDC_AUDIENCE`, add the client role `admin` to it, and give people that role.
+5. Copy `.streamlit/secrets.example.toml` to `.streamlit/secrets.toml` and fill it in. Git ignores that file. In Docker, mount it at `/app/.streamlit/secrets.toml`.
+6. Build the image with `docker build --target frontend .`, and set `AGENT_RESEARCH_API_URL` to the API address. Serve it over HTTPS.
+
+People still need a row in `oidc_identities`. Without one, the frontend asks them to sign in again and mentions missing access.
+
 ## Turn on the new features
 
 1. Apply the migration, then start the new API and worker images. The older images stop working once the schema changes, so expect a short gap.

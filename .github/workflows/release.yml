@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --locked --python 3.12 --group worker --group evaluation
+      - run: uv sync --locked --python 3.12 --group worker --group evaluation --group frontend
       - run: uv run --offline --locked --no-sync python -m scripts.check_release --local --checks-only --strict
 
   rehearsal:
@@ -61,10 +61,10 @@ jobs:
           docker pull "$AGENT_RESEARCH_UV_IMAGE"
           docker pull postgres:17-alpine
           docker pull redis:7.4-alpine
-      - name: Build both images
+      - name: Build the images
         shell: bash
         run: |
-          for role in api worker; do
+          for role in api worker frontend; do
             docker build --target "$role" --build-arg "PYTHON_IMAGE=$AGENT_RESEARCH_PYTHON_IMAGE" \
               --build-arg "UV_IMAGE=$AGENT_RESEARCH_UV_IMAGE" -t "agent-research-$role:local" .
           done

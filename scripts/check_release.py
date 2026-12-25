@@ -82,7 +82,7 @@ def build_images() -> int:
         (f"build {role}", lambda role=role: command(
             "docker", "build", "--network", "none", "--pull=false", "--target", role, *build_args,
             "--build-arg", "UV_OFFLINE=1", "-t", f"agent-research-{role}:local", ".",
-        )) for role in ("api", "worker")
+        )) for role in ("api", "worker", "frontend")
     ))
 
 

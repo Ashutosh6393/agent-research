@@ -29,6 +29,7 @@ DECISIONS = frozenset({"approve", "request_edits", "reject", "cancel", "expire"}
 QUESTION_ROUTES = frozenset({"direct", "research", "declined", "budget_too_low"})
 PROVIDERS = frozenset({"openai", "xai", "primary", "backup", "fixture", "other"})
 ROUTES = frozenset({
+    "/api/v1/me", "/api/v1/admin/overview",
     "/api/v1/research", "/api/v1/research/{job_id}", "/api/v1/research/{job_id}/report",
     "/api/v1/research/{job_id}/cancel", "/api/v1/research/{job_id}/draft", "/api/v1/research/{job_id}/review",
     "/api/v1/questions", "/health/live", "/health/ready", "other",
