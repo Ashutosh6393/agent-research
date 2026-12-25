@@ -82,3 +82,17 @@ def test_citation_choices_are_bound_to_one_claim(selection, legacy, reason):
     rejected = Counter()
     assert filter_claims(draft, [source], resolved, rejections=rejected) == ([claim] if reason is None else [])
     assert rejected == ({} if reason is None else {reason: 1})
+
+
+def test_reviewer_is_offered_only_the_numbered_choices():
+    """A live model filled in both ways to cite, so every supported claim was refused."""
+    import json
+
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    offered = json.dumps(convert_to_openai_tool(ClaimReviews))
+    assert '"citation_choices"' in offered and '"verdict"' in offered
+    assert '"citations"' not in offered and "quote" not in offered
+    # Saved replies from older jobs still use the old field.
+    old = {"index": 0, "verdict": "supported", "citations": [{"evidence_id": str(uuid4()), "quote": "Old reply."}]}
+    assert ClaimReview.model_validate(old).model_dump(mode="json")["citations"] == old["citations"]

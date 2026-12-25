@@ -21,6 +21,8 @@ from .quality import YEAR, named_years, normalized, passage_terms
 
 INSTITUTIONAL_SUFFIXES = (".gov", ".mil", ".edu", ".gov.uk", ".ac.uk", ".gov.au", ".edu.au", ".gc.ca")
 EXCERPT_SIZE = 500
+# Two excerpts from each of the 30 pages a job may read, so an early round cannot use up a later one's share.
+EXCERPT_CHARS = 30 * 2 * EXCERPT_SIZE
 SENTENCE_BOUNDARY = re.compile(r"(?<=[.!?])\s+")
 
 
@@ -122,7 +124,7 @@ class Retrieval:
         self.content_by_url: dict[str, str] = {}
         self.source_by_content: dict[str, Source] = {}
         self.evidence_by_content: dict[str, list[Evidence]] = {}
-        self.excerpt_chars_left = 12_000
+        self.excerpt_chars_left = EXCERPT_CHARS
 
     def snapshot(self) -> dict:
         return {

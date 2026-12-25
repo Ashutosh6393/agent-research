@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BeforeValidator, Field, ValidationError, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from agent_research.research.schemas import Evidence, ResearchClaim
 from agent_research.research.schemas.common import NonBlank, ResearchData, retain_valid_model_rows
@@ -94,7 +95,8 @@ class FollowUp(ResearchData):
 class ClaimReview(ResearchData):
     index: ReviewNumber = Field(ge=0, strict=True)
     verdict: Literal["supported", "unsupported", "contradicted", "uncertain"]
-    citations: list[QuotedEvidence | NumberedCitation] = Field(default_factory=list)
+    # Older saved replies use this field. Models are not offered it, because filling in both refuses the claim.
+    citations: SkipJsonSchema[list[QuotedEvidence | NumberedCitation]] = Field(default_factory=list)
     citation_choices: list[Annotated[ReviewNumber, Field(ge=1, strict=True)]] = Field(default_factory=list)
     answered_subquestion_ids: list[NonBlank] = Field(default_factory=list, max_length=25)
 

@@ -1,5 +1,6 @@
 """A slow web must not use up the time needed to write the report."""
 
+import json
 from datetime import datetime, timezone
 
 from agent_research.llm.openai import OpenAIModelProvider
@@ -90,3 +91,26 @@ def test_slow_actions_leave_time_for_a_report(owned_store):
     result = world.run(store, owner, job, research_actions=True)
     assert result.outcome == "partial" and "time_limit" in result.issues
     assert result.report is not None and world.now < 180
+
+
+class LongPages(SlowWorld):
+    """Give every page more text than its two excerpts can hold."""
+
+    offered = 0
+
+    def extract(self, result):
+        source = super().extract(result)
+        return source.model_copy(update={"extracted_content": f"{source.extracted_content} " + "More detail here. " * 100})
+
+    def invoke_structured(self, task, schema):
+        if schema.__name__ == "ReportDraft":
+            self.offered = len({row["source_id"] for row in json.loads(task)["evidence"]})
+        return super().invoke_structured(task, schema)
+
+
+def test_later_rounds_keep_their_page_text(owned_store):
+    _, store, owner, job = owned_store
+    world = LongPages(pages=15, page_seconds=0, model_seconds=1)
+    world.run(store, owner, job)
+    assert len(world.searches) > 1 and world.reads == 30
+    assert world.offered == 30
