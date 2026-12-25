@@ -10,6 +10,8 @@ from agent_research.guardrails.text import model_messages
 from agent_research.reliability.errors import FailureCode, ProviderFailure, ReplyFailureReason
 from agent_research.research.schemas import ModelUsage
 
+from .prices import model_cost
+
 logger = logging.getLogger(__name__)
 REQUEST_REJECTION_REASONS: dict[str, ReplyFailureReason] = {
     "model_not_found": "model_not_found",
@@ -86,9 +88,11 @@ class ConfiguredOpenAIProvider:
             raise ProviderFailure(FailureCode.INVALID_REPLY, operation="model", provider=self._provider,
                                   reason="schema_validation") from None
         raw_usage = getattr(raw, "usage_metadata", None) or {}
+        sent, received = raw_usage.get("input_tokens"), raw_usage.get("output_tokens")
+        cached = (raw_usage.get("input_token_details") or {}).get("cache_read")
         return reply, ModelUsage(provider=self._provider, model=self.model_id, attempt=1,
-                                 input_tokens=raw_usage.get("input_tokens"),
-                                 output_tokens=raw_usage.get("output_tokens"))
+                                 input_tokens=sent, output_tokens=received,
+                                 cost_usd=model_cost(self.model_id, sent, received, cached))
 
 
 def create_openai_provider(*, model_id: str, api_key: SecretStr, model_factory: Callable[..., Any] | None = None,

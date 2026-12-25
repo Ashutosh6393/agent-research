@@ -1,0 +1,424 @@
+{
+  "version": 5,
+  "routes": {
+    "/api/v1/admin/overview": [
+      "get"
+    ],
+    "/api/v1/me": [
+      "get"
+    ],
+    "/api/v1/questions": [
+      "post"
+    ],
+    "/api/v1/research": [
+      "get",
+      "post"
+    ],
+    "/api/v1/research/{job_id}": [
+      "get"
+    ],
+    "/api/v1/research/{job_id}/cancel": [
+      "post"
+    ],
+    "/api/v1/research/{job_id}/draft": [
+      "get"
+    ],
+    "/api/v1/research/{job_id}/report": [
+      "get"
+    ],
+    "/api/v1/research/{job_id}/review": [
+      "post"
+    ],
+    "/health/live": [
+      "get"
+    ],
+    "/health/ready": [
+      "get"
+    ]
+  },
+  "cases": {
+    "rail-notice": {
+      "status": {
+        "job_id": "id-1",
+        "research_id": "id-1",
+        "status": "partial",
+        "created_at": "<time>",
+        "updated_at": "<time>",
+        "query": "What does the rail notice confirm?",
+        "model_cost": {
+          "usd": "0.02",
+          "calls": 2,
+          "unpriced_calls": 0
+        },
+        "current_stage": "finished",
+        "progress": 100,
+        "error": null
+      },
+      "report": {
+        "report": {
+          "id": "id-2",
+          "version": 1,
+          "format_version": 1,
+          "data": {
+            "title": "What does the rail notice confirm?",
+            "executive_summary": "Service stopped on May 3.",
+            "methodology": "Planned one research round, searched for sources, and checked evidence links.",
+            "key_findings": [
+              {
+                "statement": "Service stopped on May 3.",
+                "evidence_ids": [
+                  "id-3"
+                ],
+                "confidence": 0.9,
+                "limitations": [
+                  "The cause was not established."
+                ]
+              }
+            ],
+            "comparison_tables": [],
+            "limitations": [
+              "Evidence did not establish an answer to: Why did service stop?"
+            ],
+            "sources": [
+              "id-4"
+            ],
+            "conclusion": "See the cited findings and research limits.",
+            "disagreements": []
+          }
+        },
+        "sources": [
+          {
+            "source_id": "id-4",
+            "canonical_url": "https://rail.example/service-notice",
+            "title": "Rail service notice"
+          }
+        ],
+        "citations": [
+          {
+            "evidence_id": "id-3",
+            "source_id": "id-4"
+          }
+        ],
+        "execution_metadata": {
+          "execution_id": "id-5",
+          "started_at": "<time>",
+          "completed_at": "<time>",
+          "iteration_count": 1,
+          "total_tokens": null,
+          "estimated_cost": "0.02",
+          "search_count": 1,
+          "extraction_count": 1,
+          "search_successes": 1,
+          "extraction_successes": 1,
+          "quality_counts": {
+            "covered_questions": 1,
+            "expected_questions": 2,
+            "valid_citations": 1,
+            "checked_citations": 1,
+            "unsupported_findings": 0
+          },
+          "retry_count": 0,
+          "fallback_count": 0,
+          "model_versions": {
+            "primary": "rail-fixture"
+          },
+          "execution_status": "partial"
+        }
+      },
+      "steps": [
+        "plan",
+        "search",
+        "extract",
+        "synthesize",
+        "verify"
+      ],
+      "model_calls": [
+        "ResearchPlan",
+        "ReportDraft"
+      ],
+      "searches": 1,
+      "pages": 1,
+      "retries": 0,
+      "fallbacks": 0,
+      "spend_usd": "0.02",
+      "held_usd": "0.10",
+      "worker_claims": 1,
+      "saved_reports": 1
+    },
+    "rail-follow-up": {
+      "status": {
+        "job_id": "id-1",
+        "research_id": "id-1",
+        "status": "completed",
+        "created_at": "<time>",
+        "updated_at": "<time>",
+        "query": "What does the rail notice confirm?",
+        "model_cost": {
+          "usd": "0.06",
+          "calls": 6,
+          "unpriced_calls": 0
+        },
+        "current_stage": "finished",
+        "progress": 100,
+        "error": null
+      },
+      "report": {
+        "report": {
+          "id": "id-2",
+          "version": 1,
+          "format_version": 1,
+          "data": {
+            "title": "What does the rail notice confirm?",
+            "executive_summary": "Service stopped on May 3. Track repairs caused the closure.",
+            "methodology": "Searched in 2 round(s) and reviewed claim support.",
+            "key_findings": [
+              {
+                "statement": "Service stopped on May 3.",
+                "evidence_ids": [
+                  "id-3"
+                ],
+                "confidence": 0.9,
+                "limitations": []
+              },
+              {
+                "statement": "Track repairs caused the closure.",
+                "evidence_ids": [
+                  "id-4"
+                ],
+                "confidence": 0.9,
+                "limitations": []
+              }
+            ],
+            "comparison_tables": [],
+            "limitations": [],
+            "sources": [
+              "id-5",
+              "id-6"
+            ],
+            "conclusion": "See the cited findings and research limits.",
+            "disagreements": []
+          }
+        },
+        "sources": [
+          {
+            "source_id": "id-6",
+            "canonical_url": "https://rail.example/maintenance-notice",
+            "title": "Maintenance team notice"
+          },
+          {
+            "source_id": "id-5",
+            "canonical_url": "https://rail.example/service-notice",
+            "title": "Rail service notice"
+          }
+        ],
+        "citations": [
+          {
+            "evidence_id": "id-3",
+            "source_id": "id-5"
+          },
+          {
+            "evidence_id": "id-4",
+            "source_id": "id-6"
+          }
+        ],
+        "execution_metadata": {
+          "execution_id": "id-7",
+          "started_at": "<time>",
+          "completed_at": "<time>",
+          "iteration_count": 2,
+          "total_tokens": null,
+          "estimated_cost": "0.06",
+          "search_count": 2,
+          "extraction_count": 2,
+          "search_successes": 2,
+          "extraction_successes": 2,
+          "quality_counts": {
+            "covered_questions": 2,
+            "expected_questions": 2,
+            "valid_citations": 2,
+            "checked_citations": 2,
+            "unsupported_findings": 0
+          },
+          "retry_count": 0,
+          "fallback_count": 0,
+          "model_versions": {
+            "primary": "rail-quality"
+          },
+          "execution_status": "completed"
+        }
+      },
+      "steps": [
+        "plan",
+        "search",
+        "extract",
+        "assess",
+        "search",
+        "extract",
+        "assess",
+        "synthesize",
+        "verify"
+      ],
+      "model_calls": [
+        "ResearchPlan",
+        "EvidenceReview",
+        "FollowUp",
+        "EvidenceReview",
+        "ReportDraft",
+        "ClaimReviews"
+      ],
+      "searches": 2,
+      "pages": 2,
+      "retries": 0,
+      "fallbacks": 0,
+      "spend_usd": "0.06",
+      "held_usd": "0.30",
+      "worker_claims": 1,
+      "saved_reports": 1
+    },
+    "rail-conflict": {
+      "status": {
+        "job_id": "id-1",
+        "research_id": "id-1",
+        "status": "partial",
+        "created_at": "<time>",
+        "updated_at": "<time>",
+        "query": "What does the rail notice confirm?",
+        "model_cost": {
+          "usd": "0.04",
+          "calls": 4,
+          "unpriced_calls": 0
+        },
+        "current_stage": "finished",
+        "progress": 100,
+        "error": null
+      },
+      "report": {
+        "report": {
+          "id": "id-2",
+          "version": 1,
+          "format_version": 2,
+          "data": {
+            "title": "What does the rail notice confirm?",
+            "executive_summary": "Sources disagree. The available evidence does not settle the dispute.",
+            "methodology": "Searched in 1 round(s) and reviewed claim support.",
+            "key_findings": [],
+            "comparison_tables": [
+              {
+                "headings": [
+                  "Question",
+                  "Source statement"
+                ],
+                "rows": [
+                  [
+                    "When did service stop?",
+                    "Service stopped on May 3."
+                  ],
+                  [
+                    "When did service stop?",
+                    "Service stopped on May 4."
+                  ]
+                ]
+              }
+            ],
+            "limitations": [
+              "Sources disagree. The available evidence does not settle the dispute."
+            ],
+            "sources": [
+              "id-3",
+              "id-4"
+            ],
+            "conclusion": "More evidence is needed.",
+            "disagreements": [
+              {
+                "subquestion_id": "q1",
+                "viewpoints": [
+                  {
+                    "statement": "Service stopped on May 3.",
+                    "evidence_ids": [
+                      "id-5"
+                    ]
+                  },
+                  {
+                    "statement": "Service stopped on May 4.",
+                    "evidence_ids": [
+                      "id-6"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "sources": [
+          {
+            "source_id": "id-4",
+            "canonical_url": "https://rail.example/second-notice",
+            "title": "Station manager notice"
+          },
+          {
+            "source_id": "id-3",
+            "canonical_url": "https://rail.example/service-notice",
+            "title": "Rail service notice"
+          }
+        ],
+        "citations": [
+          {
+            "evidence_id": "id-5",
+            "source_id": "id-3"
+          },
+          {
+            "evidence_id": "id-6",
+            "source_id": "id-4"
+          }
+        ],
+        "execution_metadata": {
+          "execution_id": "id-7",
+          "started_at": "<time>",
+          "completed_at": "<time>",
+          "iteration_count": 1,
+          "total_tokens": null,
+          "estimated_cost": "0.04",
+          "search_count": 1,
+          "extraction_count": 2,
+          "search_successes": 1,
+          "extraction_successes": 2,
+          "quality_counts": {
+            "covered_questions": 0,
+            "expected_questions": 1,
+            "valid_citations": 2,
+            "checked_citations": 2,
+            "unsupported_findings": 0
+          },
+          "retry_count": 0,
+          "fallback_count": 0,
+          "model_versions": {
+            "primary": "rail-quality"
+          },
+          "execution_status": "partial"
+        }
+      },
+      "steps": [
+        "plan",
+        "search",
+        "extract",
+        "assess",
+        "synthesize",
+        "verify"
+      ],
+      "model_calls": [
+        "ResearchPlan",
+        "EvidenceReview",
+        "FollowUp",
+        "ReportDraft"
+      ],
+      "searches": 1,
+      "pages": 2,
+      "retries": 0,
+      "fallbacks": 0,
+      "spend_usd": "0.04",
+      "held_usd": "0.20",
+      "worker_claims": 1,
+      "saved_reports": 1
+    }
+  }
+}

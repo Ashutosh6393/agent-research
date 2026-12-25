@@ -14,7 +14,7 @@ with session.problems_shown():
     waiting, longest, cost, unknown = st.columns(4)
     waiting.metric("Waiting to start", queue["queued"], help="Ready for a worker. Drafts waiting for approval are not counted.")
     longest.metric("Longest wait", f"{round(queue['oldest_wait_seconds'])} s")
-    cost.metric("Known cost", f"${spend['known_cost_usd']}", help="All time, from what providers reported.")
+    cost.metric("Known cost", f"${spend['known_cost_usd']}", help="All time, from token counts and list prices. Web searches are not included.")
     unknown.metric("Calls without a cost", spend["unknown_cost_attempts"])
     st.subheader("Jobs")
     if data["jobs"]:

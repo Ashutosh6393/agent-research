@@ -59,14 +59,18 @@ Start a local Keycloak dev instance on loopback and create a test realm and user
 
 ## Run the frontend
 
-**Try it locally.** Set `AGENT_RESEARCH_TEST_DATABASE_URL` and `AGENT_RESEARCH_TEST_REDIS_URL`, then run:
+**Try it locally.** Set `AGENT_RESEARCH_TEST_REDIS_URL`, and `AGENT_RESEARCH_TEST_DATABASE_URL` for the sample mode, then run:
 
 ```powershell
 uv sync --locked --group frontend
 uv run --offline --locked --no-sync python -m scripts.run_frontend_local
 ```
 
-**This is a demo.** Every question gets the same sample report. For real answers, install the page reader too with `uv sync --locked --group frontend --group worker`, then add `--live`. That uses the Tavily and Cloudflare keys in `.env`, so each question costs money (up to $0.50 for models, plus Tavily searches). Reports are deleted when it stops.
+**This is a demo.** Every question gets the same sample report. For real answers, install the page reader too with `uv sync --locked --group frontend --group worker`, then add `--live`. That uses the Tavily and Cloudflare keys in `.env`, so each question costs money (up to $0.50 for models, plus Tavily searches).
+
+**What is kept.** Live reports stay in the Docker volume `agent-research-frontend-data` when the app or the computer stops. Sample reports are deleted. There is no backup. `docker volume rm agent-research-frontend-data` deletes every live report for good.
+
+**Cost.** Each research shows its model cost, worked out from token counts and the list prices in `src/agent_research/llm/prices.py`. Update that file when a price or model changes. A model that is not listed shows "unknown". Tavily searches are not included.
 
 It starts Keycloak, the API, a worker, and the screens at `http://localhost:8501`. The first start can take a few minutes. The two test people are in `scripts/fixtures/frontend-realm.json`. `admin` has the admin role and `researcher` does not. It needs the image `quay.io/keycloak/keycloak:26.8.4`.
 

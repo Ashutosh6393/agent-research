@@ -267,3 +267,18 @@ def test_reading_list_shows_a_summary_a_type_and_a_link(desk, monkeypatch):
     from streamlit.testing.v1 import AppTest as _  # noqa: F401
     links = [item.proto.url for item in page.get("link_button")]
     assert links == ["https://arxiv.org/abs/1", "https://github.com/a/b"]
+
+
+def test_every_research_shows_its_cost(owned_store, desk):
+    from decimal import Decimal
+
+    from sqlalchemy import text
+
+    desk.submit()
+    desk.work()
+    with desk.store.sessions.begin() as session_:
+        session_.execute(text("UPDATE research_run_attempts SET actual = :none"), {"none": Decimal(0)})
+        session_.execute(text("UPDATE research_run_attempts SET actual = 0.081 WHERE operation_key = "
+                              "(SELECT min(operation_key) FROM research_run_attempts)"))
+    assert "Model cost: about $0.081" in shown(open_app("jobs")).replace("\\", "").replace("\u2060", "")
+    assert "Model cost: about $0.081" in shown(open_app("job", job=desk.job)).replace("\\", "").replace("\u2060", "")

@@ -1,7 +1,7 @@
 import streamlit as st
 
 from agent_research.frontend import session
-from agent_research.frontend.text import STATUS, plain, when
+from agent_research.frontend.text import STATUS, cost_text, plain, when
 
 
 def first_page() -> None:
@@ -26,7 +26,8 @@ with session.problems_shown():
             st.markdown(plain(row["query"] or "Question not saved"))
             badge, date, action = st.columns([2, 3, 1], vertical_alignment="center")
             badge.badge(label, color=color)
-            date.caption(when(row["created_at"]))
+            cost = cost_text(row.get("model_cost"))
+            date.caption(when(row["created_at"]) + (f" · {plain(cost)}" if cost else ""))
             if action.button("Open", key=f"open-{row['job_id']}"):
                 st.switch_page("views/job.py", query_params={"job": row["job_id"]})
     newer, older = st.columns(2)

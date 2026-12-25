@@ -6,7 +6,7 @@ import streamlit as st
 from agent_research.frontend import session
 from agent_research.frontend.client import ApiError
 from agent_research.frontend.report import show_report
-from agent_research.frontend.text import STAGE, STATUS, plain, when
+from agent_research.frontend.text import STAGE, STATUS, cost_text, plain, when
 
 MOVING = {"queued", "running"}
 CHOICES = {"approve": "Approve", "request_edits": "Ask for changes", "reject": "Reject"}
@@ -44,6 +44,11 @@ def cancel(job_id: str) -> None:
     notice("info", "Cancel requested. It may take a moment to stop.")
 
 
+def show_cost(job: dict) -> None:
+    if cost := cost_text(job.get("model_cost")):
+        st.caption(plain(cost), help="Worked out from token counts and list prices. Web searches are not included.")
+
+
 @st.fragment(run_every=timedelta(seconds=3))
 def progress(job_id: str) -> None:
     with session.problems_shown():
@@ -52,6 +57,7 @@ def progress(job_id: str) -> None:
             st.rerun()
         st.progress((job["progress"] or 0) / 100, text=STAGE.get(job["current_stage"], "Researching"))
         st.caption("This page updates by itself. You can leave and come back.")
+        show_cost(job)
 
 
 def review_form(job_id: str, draft: dict) -> None:
@@ -74,6 +80,8 @@ def show(job_id: str) -> None:
     if saved := st.session_state.pop("notice", None):
         getattr(st, saved[0])(saved[1])
 
+    if status not in MOVING:
+        show_cost(job)
     if status in MOVING:
         progress(job_id)
     elif status == "awaiting_approval":

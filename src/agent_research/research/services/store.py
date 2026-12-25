@@ -1,13 +1,13 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from agent_research.config import Settings
-from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunRow
+from agent_research.db.models.recovery import DeliveryRow, ReviewRow, RunAttemptRow, RunRow
 from agent_research.db.models.research import JobRow
 from agent_research.research.repositories import JobNotFound, ResearchRepository
 from agent_research.research.schemas import Evidence, ExecutionMetadata, ModelUsage, ResearchPlan
@@ -83,6 +83,16 @@ class ResearchStore:
         with self.sessions() as session:
             return list(session.scalars(statement.order_by(JobRow.created_at.desc(), JobRow.id.desc())
                                         .offset(offset).limit(limit)))
+
+    def model_costs(self, owner_id: UUID, job_ids: Sequence[UUID]) -> dict[UUID, dict]:
+        """Add up the saved model attempts of the owner's jobs. A job without one is left out."""
+        actual = RunAttemptRow.actual
+        statement = (select(RunRow.job_id, func.sum(actual), func.count(), func.count(actual))
+                     .join(RunAttemptRow, RunAttemptRow.run_id == RunRow.id)
+                     .where(RunRow.owner_id == owner_id, RunRow.job_id.in_(job_ids)).group_by(RunRow.job_id))
+        with self.sessions() as session:
+            return {job: {"usd": format(cost if cost is not None else 0, "f"), "calls": calls, "unpriced_calls": calls - priced}
+                    for job, cost, calls, priced in session.execute(statement)}
 
     def start_run(self, owner_id: UUID, job_id: UUID, execution: ExecutionMetadata) -> None:
         with self._owned(owner_id, job_id, write=True) as repo:

@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -28,6 +29,18 @@ def plain(value: object) -> str:
     """Escape text for the few places where Streamlit always reads Markdown, such as labels."""
     text = LIVE.sub(lambda match: match[0] + JOINER, " ".join(str(value).split()))
     return PUNCTUATION.sub(r"\\\1", text)
+
+
+def cost_text(cost: dict | None) -> str | None:
+    """Say what the model calls cost. A call without a known price is never counted as free."""
+    if not cost:
+        return None
+    if cost["unpriced_calls"] == cost["calls"]:
+        return "Model cost: unknown"
+    usd = Decimal(str(cost["usd"]))
+    if 0 < usd < Decimal("0.001"):
+        return "Model cost: under $0.001"
+    return f"Model cost: {'at least' if cost['unpriced_calls'] else 'about'} ${usd:.3f}"
 
 
 def web_link(url: object) -> tuple[str, str] | None:

@@ -1,5 +1,6 @@
 """Draw a report. All text in it is untrusted."""
 
+from decimal import Decimal
 from typing import Any
 
 import streamlit as st
@@ -92,4 +93,4 @@ def show_report(reply: dict[str, Any]) -> None:
         st.text(data["methodology"])
         cost = details.get("estimated_cost")
         if cost is not None:
-            st.text(f"Cost: ${cost}")
+            st.text(f"Model cost: about ${Decimal(str(cost)):.3f}")

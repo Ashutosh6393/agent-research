@@ -49,7 +49,8 @@ uv run --offline --locked --no-sync python -m scripts.run_recovery_offline --cas
 uv run --offline --locked --no-sync python -m scripts.run_actions_offline --case compare
 uv run --offline --locked --no-sync python -m scripts.run_approval_offline
 
-# The screens with a real Keycloak sign-in and one sample report. --live makes paid calls, so ask first (needs Docker, the test database, and Redis)
+# The screens with a real Keycloak sign-in and one sample report (needs Docker, the test database, and Redis).
+# --live makes paid calls, so ask first. Its reports are real user data in the Docker volume agent-research-frontend-data. Never delete it
 uv run --offline --locked --no-sync python -m scripts.run_frontend_local
 
 # Compare the workflow with its saved baseline (needs the test database)

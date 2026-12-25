@@ -2,7 +2,8 @@
 
 By default every question gets the same sample report and nothing calls a paid service.
 `--live` uses the Tavily and Cloudflare keys in .env. Each question then costs real money.
-Needs Docker and the test database and Redis addresses. All data is deleted when it stops.
+Its reports are kept in the Docker volume agent-research-frontend-data. Sample data is deleted when it stops.
+Needs Docker and the test Redis address. The samples also need the test database address.
 The two test people are in scripts/fixtures/frontend-realm.json.
 """
 
@@ -12,6 +13,8 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from secrets import token_urlsafe
 from threading import Event, Thread
@@ -20,9 +23,13 @@ from uuid import uuid4
 
 import httpx
 import uvicorn
-from sqlalchemy import text
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import URL, create_engine, text
+from sqlalchemy.exc import OperationalError
 
 from agent_research.config import Settings
+from agent_research.db.session import create_session_factory
 from agent_research.deployment.api import create_service
 from agent_research.llm.cloudflare import create_cloudflare_router
 from agent_research.reliability.breaker import PostgresProviderBreaker
@@ -41,6 +48,69 @@ KEYCLOAK = "agent-research-frontend-keycloak"
 IMAGE = "quay.io/keycloak/keycloak:26.8.4"
 ISSUER = "http://127.0.0.1:58082/realms/agent-research-frontend"
 API_PORT, SCREEN_PORT = 58083, 8501
+DATABASE = "agent-research-frontend-postgres"
+DATABASE_IMAGE = "postgres:17-alpine"
+VOLUME = "agent-research-frontend-data"
+# Reachable from this computer only.
+SAVED_DATA = URL.create("postgresql+psycopg", "agent_research", "local_only", "127.0.0.1", 58084, "agent_research")
+
+
+def start_container(name: str, *options: str) -> None:
+    """Start a container, or keep using the one an earlier run left behind."""
+    running = subprocess.run(["docker", "ps", "--quiet", "--filter", f"name=^{name}$"], check=True, capture_output=True)
+    if not running.stdout.strip():
+        subprocess.run(["docker", "run", "--rm", "-d", "--name", name, "--pull", "never", *options],
+                       check=True, stdout=subprocess.DEVNULL)
+
+
+@contextmanager
+def saved_store(url: URL) -> Iterator[ResearchStore]:
+    """Open a database that stays. Migrations only add to it."""
+    engine = create_engine(url, hide_parameters=True)
+    try:
+        config = Config(str(ROOT / "alembic.ini"))
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+        yield ResearchStore(create_session_factory(engine))
+    finally:
+        engine.dispose()
+
+
+@contextmanager
+def saved_database(seconds: int = 120) -> Iterator[ResearchStore]:
+    start_container(DATABASE, "-e", f"POSTGRES_USER={SAVED_DATA.username}", "-e", f"POSTGRES_PASSWORD={SAVED_DATA.password}",
+                    "-e", f"POSTGRES_DB={SAVED_DATA.database}", "-p", f"127.0.0.1:{SAVED_DATA.port}:5432",
+                    "-v", f"{VOLUME}:/var/lib/postgresql/data", DATABASE_IMAGE)
+    try:
+        engine, deadline = create_engine(SAVED_DATA, hide_parameters=True), monotonic() + seconds
+        while True:
+            try:
+                engine.connect().close()
+                break
+            except OperationalError:
+                if monotonic() >= deadline:
+                    raise
+                sleep(1)
+        engine.dispose()
+        with saved_store(SAVED_DATA) as store:
+            yield store
+    finally:
+        # The volume keeps the data.
+        subprocess.run(["docker", "stop", DATABASE], check=False, stdout=subprocess.DEVNULL)
+
+
+def add_people(store: ResearchStore) -> None:
+    """Add the test people once, so their research stays theirs after a restart."""
+    with store.sessions.begin() as session:
+        for person in json.loads(REALM.read_text(encoding="utf-8"))["users"]:
+            known = session.scalar(text("SELECT user_id FROM oidc_identities WHERE issuer = :i AND subject = :s"),
+                                   {"i": ISSUER, "s": person["id"]})
+            if known is None:
+                user = uuid4()
+                session.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": user})
+                session.execute(text("INSERT INTO oidc_identities (issuer, subject, user_id) VALUES (:i, :s, :u)"),
+                                {"i": ISSUER, "s": person["id"], "u": user})
 
 
 def wait_for(url: str, seconds: int = 240) -> None:
@@ -83,6 +153,12 @@ def live_worker(store: ResearchStore, settings: Settings) -> PostgresResearchWor
                                   extractor=PageExtractor(), quality_review=router.primary.client)
 
 
+@contextmanager
+def sample_store() -> Iterator[ResearchStore]:
+    with temporary_store(local_url()) as (store, _):
+        yield store
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Use real search and models. This costs money.")
@@ -91,27 +167,21 @@ def main() -> int:
     if not redis:
         raise SystemExit("Set AGENT_RESEARCH_TEST_REDIS_URL first.")
     stop = Event()
-    with temporary_store(local_url()) as (store, _), tempfile.TemporaryDirectory() as folder:
+    with saved_database() if live else sample_store() as store, tempfile.TemporaryDirectory() as folder:
         if live:
             providers = Settings(_env_file=ROOT / ".env")  # type: ignore[unexpected-keyword]
             store = ResearchStore(store.sessions, settings=providers)
             worker = live_worker(store, providers)
         else:
             worker = sample_worker(store)
-        subprocess.run(["docker", "run", "--rm", "-d", "--name", KEYCLOAK, "--pull", "never",
-                        "-e", "JAVA_OPTS_KC_HEAP=-Xms64m -Xmx512m", "-p", "127.0.0.1:58082:8080", "-v", f"{REALM}:/opt/keycloak/data/import/realm.json:ro",
-                        IMAGE, "start-dev", "--import-realm"], check=True, stdout=subprocess.DEVNULL)
+        start_container(KEYCLOAK, "-e", "JAVA_OPTS_KC_HEAP=-Xms64m -Xmx512m", "-p", "127.0.0.1:58082:8080",
+                        "-v", f"{REALM}:/opt/keycloak/data/import/realm.json:ro", IMAGE, "start-dev", "--import-realm")
         server = threads = None
         try:
             # Keycloak can need several minutes when the computer is short of memory.
             wait_for(f"{ISSUER}/.well-known/openid-configuration", seconds=600)
             engine = store.sessions.kw["bind"]
-            with engine.begin() as connection:
-                for person in json.loads(REALM.read_text(encoding="utf-8"))["users"]:
-                    user = uuid4()
-                    connection.execute(text("INSERT INTO users (id) VALUES (:id)"), {"id": user})
-                    connection.execute(text("INSERT INTO oidc_identities (issuer, subject, user_id) VALUES (:i, :s, :u)"),
-                                       {"i": ISSUER, "s": person["id"], "u": user})
+            add_people(store)
             settings = Settings(_env_file=None, environment="production", redis_url=redis, oidc_issuer=ISSUER,  # type: ignore[unexpected-keyword]
                                 oidc_audience="agent-research-api",
                                 database_url=engine.url.render_as_string(hide_password=False))
