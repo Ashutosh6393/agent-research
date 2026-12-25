@@ -103,7 +103,8 @@ def main() -> int:
                         IMAGE, "start-dev", "--import-realm"], check=True, stdout=subprocess.DEVNULL)
         server = threads = None
         try:
-            wait_for(f"{ISSUER}/.well-known/openid-configuration")
+            # Keycloak can need several minutes when the computer is short of memory.
+            wait_for(f"{ISSUER}/.well-known/openid-configuration", seconds=600)
             engine = store.sessions.kw["bind"]
             with engine.begin() as connection:
                 for person in json.loads(REALM.read_text(encoding="utf-8"))["users"]:
