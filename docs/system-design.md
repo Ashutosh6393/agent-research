@@ -406,7 +406,7 @@ Before each model call, the app holds the highest expected cost. If that would p
 
 **Reading pages.** New jobs read up to five pages at the same time. Only the downloads run in threads. The saved call numbers are given out in page order first, so a restarted job finds each page under the same number. Round 1 uses at most two thirds of the page limit when more rounds are allowed.
 
-**Claim checks and disputes.** Claims are checked in groups of six, and a skipped claim gets one more look. A dispute holds back findings only when its quotes share topic words. Any other dispute is shown to the reader, and the checked findings stay.
+**Claim checks and disputes.** Claims are checked in groups of six to nine, and a skipped claim gets one more look. A dispute holds back findings only when its quotes share topic words. Any other dispute is shown to the reader, and the checked findings stay.
 
 **Further reading.** After the report is final, one call picks up to eight pages worth opening and writes a short summary of each. A second call checks the summaries. A refused summary, or one in the wrong language, is left out and the link stays. The list is skipped when time or budget is short.
 

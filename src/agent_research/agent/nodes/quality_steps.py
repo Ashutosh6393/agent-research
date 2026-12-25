@@ -3,6 +3,7 @@ import logging
 import re
 from collections import Counter
 from itertools import combinations
+from math import ceil
 from typing import Protocol
 from uuid import UUID
 
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 # A model checking a long list may answer only the first claims, so a full report is checked in groups.
 CHECK_GROUP = 6
+LARGEST_GROUP = 9
 # Each claim numbers its sentences from its own thousand, so a checker cannot mix up two claims.
 CHOICE_STEP = 1000
 # Two quotes about the same event share at least this many topic words.
@@ -421,7 +423,10 @@ class QualitySteps:
         reviews: list[ClaimReview] = []
         calls = 0
         while waiting:
-            group, waiting = waiting[:CHECK_GROUP], waiting[CHECK_GROUP:]
+            # A long draft needs larger groups, or its last findings, the conclusion, would never be checked.
+            planned = max(1, FULL_REPORT_CHECKS - calls)
+            size = min(LARGEST_GROUP, max(CHECK_GROUP, ceil(len(waiting) / planned)))
+            group, waiting = waiting[:size], waiting[size:]
             calls += 1
             if calls == 1:
                 reply = self.calls.reply(task_for(group), ClaimReviews, provider=self.final_reviewer)
